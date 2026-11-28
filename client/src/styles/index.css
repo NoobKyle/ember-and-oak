@@ -1,0 +1,33 @@
+@import 'tailwindcss';
+
+/* Ember & Oak brand tokens */
+@theme {
+  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+  --color-espresso-50: #f7f3f0;
+  --color-espresso-100: #ebe1da;
+  --color-espresso-200: #d6c2b3;
+  --color-espresso-300: #b99a83;
+  --color-espresso-400: #96715a;
+  --color-espresso-500: #7a5641;
+  --color-espresso-600: #604232;
+  --color-espresso-700: #4b3326;
+  --color-espresso-800: #3b2418;
+  --color-espresso-900: #2a1910;
+
+  --color-cream-50: #fdfbf7;
+  --color-cream-100: #f8f3ea;
+  --color-cream-200: #efe5d3;
+
+  --color-ember-400: #f0925e;
+  --color-ember-500: #e8743b;
+  --color-ember-600: #cc5a22;
+
+  --color-oak-500: #a67c52;
+}
+
+@layer base {
+  body {
+    @apply bg-cream-50 text-espresso-900 antialiased;
+  }
+}

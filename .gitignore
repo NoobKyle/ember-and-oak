@@ -1,0 +1,17 @@
+node_modules/
+dist/
+coverage/
+*.log
+.DS_Store
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# SQLite databases
+*.db
+*.db-journal
+
+# Local uploads (future document storage)
+server/storage/

@@ -1,0 +1,233 @@
+// Ember & Oak Coffee Co. — core data model (foundation).
+//
+// Conventions
+// - IDs are cuids.
+// - Enumerated values are stored as String (SQLite has no native enums);
+//   allowed values live in shared/src/constants/statuses.ts and are enforced by Zod.
+// - Money is stored as integer cents (e.g. payRateCents).
+// - Every business record is scoped to a Company.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Company {
+  id           String   @id @default(cuid())
+  name         String
+  legalName    String
+  ein          String?
+  phone        String?
+  email        String?
+  website      String?
+  addressLine1 String
+  addressLine2 String?
+  city         String
+  state        String
+  postalCode   String
+  country      String   @default("US")
+  timezone     String   @default("America/Chicago")
+  currency     String   @default("USD")
+  status       String   @default("ACTIVE")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  users         User[]
+  departments   Department[]
+  employees     Employee[]
+  vendors       Vendor[]
+  documents     Document[]
+  notifications Notification[]
+  auditLogs     AuditLog[]
+}
+
+model User {
+  id           String    @id @default(cuid())
+  companyId    String
+  email        String    @unique
+  firstName    String
+  lastName     String
+  role         String    @default("STAFF")
+  status       String    @default("ACTIVE")
+  passwordHash String?
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  company           Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee          Employee?
+  uploadedDocuments Document[]     @relation("DocumentUploader")
+  notifications     Notification[]
+  auditLogs         AuditLog[]
+
+  @@index([companyId])
+  @@index([status])
+}
+
+model Department {
+  id          String   @id @default(cuid())
+  companyId   String
+  name        String
+  code        String
+  description String?
+  status      String   @default("ACTIVE")
+  managerId   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  company   Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  manager   Employee?  @relation("DepartmentManager", fields: [managerId], references: [id], onDelete: SetNull)
+  employees Employee[] @relation("DepartmentMembers")
+
+  @@unique([companyId, code])
+  @@index([companyId])
+  @@index([managerId])
+  @@index([status])
+}
+
+model Employee {
+  id              String    @id @default(cuid())
+  companyId       String
+  departmentId    String?
+  userId          String?   @unique
+  employeeNumber  String
+  firstName       String
+  lastName        String
+  preferredName   String?
+  email           String?
+  phone           String?
+  jobTitle        String
+  employmentType  String    @default("PART_TIME")
+  payType         String    @default("HOURLY")
+  payRateCents    Int
+  hireDate        DateTime
+  terminationDate DateTime?
+  status          String    @default("ACTIVE")
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  company            Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  department         Department?  @relation("DepartmentMembers", fields: [departmentId], references: [id], onDelete: SetNull)
+  user               User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  managedDepartments Department[] @relation("DepartmentManager")
+  documents          Document[]
+
+  @@unique([companyId, employeeNumber])
+  @@index([companyId])
+  @@index([departmentId])
+  @@index([status])
+}
+
+model Vendor {
+  id            String   @id @default(cuid())
+  companyId     String
+  name          String
+  category      String
+  contactName   String?
+  email         String?
+  phone         String?
+  website       String?
+  addressLine1  String?
+  addressLine2  String?
+  city          String?
+  state         String?
+  postalCode    String?
+  paymentTerms  String   @default("NET_30")
+  accountNumber String?
+  notes         String?
+  status        String   @default("ACTIVE")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  company   Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  documents Document[]
+
+  @@unique([companyId, name])
+  @@index([companyId])
+  @@index([category])
+  @@index([status])
+}
+
+model Document {
+  id           String    @id @default(cuid())
+  companyId    String
+  title        String
+  category     String
+  description  String?
+  fileName     String
+  mimeType     String
+  sizeBytes    Int
+  storageKey   String
+  // Generic link for future modules (e.g. entityType = "PurchaseOrder").
+  entityType   String?
+  entityId     String?
+  // Direct links for the common cases.
+  vendorId     String?
+  employeeId   String?
+  uploadedById String?
+  issuedAt     DateTime?
+  expiresAt    DateTime?
+  status       String    @default("ACTIVE")
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  company    Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  vendor     Vendor?   @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  employee   Employee? @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  uploadedBy User?     @relation("DocumentUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
+
+  @@index([companyId])
+  @@index([category])
+  @@index([status])
+  @@index([expiresAt])
+  @@index([entityType, entityId])
+  @@index([vendorId])
+  @@index([employeeId])
+  @@index([uploadedById])
+}
+
+model Notification {
+  id        String    @id @default(cuid())
+  companyId String
+  userId    String
+  type      String    @default("INFO")
+  title     String
+  message   String
+  link      String?
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@index([userId, readAt])
+}
+
+// Append-only: no updatedAt.
+model AuditLog {
+  id         String   @id @default(cuid())
+  companyId  String
+  userId     String?
+  action     String
+  entityType String
+  entityId   String?
+  summary    String?
+  // JSON-encoded before/after diff (SQLite has no JSON column type in Prisma).
+  changes    String?
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user    User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([companyId, createdAt])
+  @@index([entityType, entityId])
+  @@index([userId])
+}
