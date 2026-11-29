@@ -11,6 +11,7 @@ import { postMonthEndWageAccruals, simulatePayroll, type PayrollRunRecord } from
 import { remitSalesTax, simulateSales, type DailySalesRecord } from './sales';
 import { monthKey } from '../dates';
 import { simulateStartup } from './startup';
+import { simulateInventory, type SimTransaction } from './inventory';
 
 export interface SimulationResult {
   entries: PostedEntry[];
@@ -20,6 +21,7 @@ export interface SimulationResult {
   dailySales: DailySalesRecord[];
   invoices: InvoiceRecord[];
   ledger: LedgerBuilder;
+  inventory: SimTransaction[];
 }
 
 /**
@@ -45,12 +47,13 @@ export function simulateBusiness(): SimulationResult {
   remitSalesTax(ledger, taxByMonth);
 
   simulateClosing(ledger, dailySales, invoices);
+  const inventory = simulateInventory(ledger, bills.bills, dailySales, invoices).transactions;
   simulateBanking(ledger);
   postMonthEndWageAccruals(ledger, payrollRuns, closedMonths());
 
   assertSolvent(ledger);
 
-  return { entries: ledger.all(), bills: bills.bills, loanPayments, payrollRuns, dailySales, invoices, ledger };
+  return { entries: ledger.all(), bills: bills.bills, loanPayments, payrollRuns, dailySales, invoices, ledger, inventory };
 }
 
 /** The operating account must never close a day overdrawn. */

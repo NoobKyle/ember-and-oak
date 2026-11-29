@@ -71,6 +71,7 @@ export const CHART_OF_ACCOUNTS = [
   a('5020', 'COGS – Food & Pastry', 'EXPENSE', 'COGS', 'Inventory costs'),
   a('5030', 'COGS – Packaging & Disposables', 'EXPENSE', 'COGS', 'Inventory costs'),
   a('5040', 'COGS – Syrups & Beverage Supplies', 'EXPENSE', 'COGS', 'Inventory costs'),
+  a('5050', 'Inventory Shrinkage & Spoilage', 'EXPENSE', 'COGS', 'Inventory costs', { description: 'Damaged, expired and count-variance inventory written off' }),
   // ── Operating expenses ─────────────────────────────────────────────────
   a('6000', 'Wages & Salaries', 'EXPENSE', 'PAYROLL', 'Payroll', { system: true }),
   a('6010', 'Employer Payroll Taxes', 'EXPENSE', 'PAYROLL', 'Employer payroll taxes', { system: true }),

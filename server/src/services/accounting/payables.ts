@@ -5,8 +5,10 @@ import { AppError } from '../../utils/AppError';
 import { addDays, daysBetween, fromIsoDay, toIsoDay } from '../../utils/dates';
 import { audit, conflict, type AccountingContext } from './context';
 import { formatEntryNumber, postEntry, reverseEntry } from './posting';
+import { ensureMatched, rematchBill } from '../procurement/matching';
+import { costAdjustmentsForBill, reverseBillAdjustments } from '../inventory/stock';
 
-const TERMS_DAYS: Record<string, number> = { DUE_ON_RECEIPT: 0, COD: 0, AUTOPAY: 12, NET_7: 7, NET_15: 15, NET_30: 30, NET_45: 45 };
+export const TERMS_DAYS: Record<string, number> = { DUE_ON_RECEIPT: 0, COD: 0, AUTOPAY: 12, NET_7: 7, NET_15: 15, NET_30: 30, NET_45: 45 };
 export const OPEN_BILL_STATUSES = ['OPEN', 'PARTIAL'];
 
 export interface BillLineInput {
@@ -60,7 +62,7 @@ export function billView(b: BillWithRelations | Prisma.VendorBillGetPayload<{ in
   };
 }
 
-async function validateLines(companyId: string, lines: BillLineInput[]) {
+export async function validateLines(companyId: string, lines: BillLineInput[]) {
   if (lines.length === 0) throw AppError.badRequest('A bill needs at least one line item');
   lines.forEach((l, i) => {
     if (!Number.isSafeInteger(l.amountCents) || l.amountCents <= 0) throw AppError.badRequest(`Line ${i + 1}: amount must be a positive whole number of cents`);
@@ -100,7 +102,7 @@ export async function listBills(companyId: string, today: string, filter: { stat
 export async function getBill(companyId: string, id: string, today: string) {
   const b = await prisma.vendorBill.findFirst({
     where: { id, companyId },
-    include: { vendor: true, lines: { include: { account: true }, orderBy: { position: 'asc' } }, payments: { orderBy: { date: 'asc' } }, approvedBy: true },
+    include: { vendor: true, lines: { include: { account: true }, orderBy: { position: 'asc' } }, payments: { orderBy: { date: 'asc' } }, approvedBy: true, purchaseOrder: true, matchIssues: { where: { resolution: 'OPEN' } } },
   });
   if (!b) throw AppError.notFound('Bill not found');
   const entryIds = [b.accrualEntryId, ...b.payments.map((p) => p.entryId)].filter(Boolean) as string[];
@@ -112,6 +114,9 @@ export async function getBill(companyId: string, id: string, today: string) {
   return {
     ...billView(b, today),
     approvedBy: b.approvedBy ? `${b.approvedBy.firstName} ${b.approvedBy.lastName}` : null,
+    matchStatus: b.matchStatus,
+    openMatchIssues: b.matchIssues.map((i) => ({ type: i.type, message: i.message })),
+    purchaseOrder: b.purchaseOrder ? { id: b.purchaseOrder.id, poNumber: b.purchaseOrder.poNumber } : null,
     lines: b.lines.map((l) => ({ id: l.id, accountId: l.accountId, accountCode: l.account.code, accountName: l.account.name, description: l.description, amountCents: l.amountCents })),
     payments: b.payments.map((p) => ({ id: p.id, date: toIsoDay(p.date), amountCents: p.amountCents, method: p.method, reference: p.reference, entryId: p.entryId })),
     entries: entries
@@ -123,8 +128,7 @@ export async function createBill(ctx: AccountingContext, input: BillInput) {
   await validateLines(ctx.companyId, input.lines);
   const vendor = await prisma.vendor.findFirst({ where: { id: input.vendorId, companyId: ctx.companyId } });
   if (!vendor) throw AppError.badRequest('Vendor not found');
-  const dup = await prisma.vendorBill.findUnique({ where: { vendorId_billNumber: { vendorId: vendor.id, billNumber: input.billNumber } } });
-  if (dup) throw conflict(`${vendor.name} invoice ${input.billNumber} is already on file`);
+  // A repeated invoice number is not rejected here: the three-way match flags it as a DUPLICATE and blocks approval.
   const dueDate = input.dueDate ?? addDays(input.issueDate, TERMS_DAYS[vendor.paymentTerms] ?? 30);
   if (dueDate < input.issueDate) throw AppError.badRequest('Due date cannot be before the invoice date');
   const total = input.lines.reduce((s, l) => s + l.amountCents, 0);
@@ -138,6 +142,7 @@ export async function createBill(ctx: AccountingContext, input: BillInput) {
     },
   });
   await audit(prisma, ctx, { action: 'CREATE', entityType: 'VendorBill', entityId: bill.id, summary: `Entered ${vendor.name} invoice ${bill.billNumber}` });
+  await rematchBill(prisma, bill.id, { today: ctx.businessDate });
   return bill;
 }
 
@@ -145,11 +150,12 @@ export async function updateBill(ctx: AccountingContext, id: string, input: Bill
   const bill = await prisma.vendorBill.findFirst({ where: { id, companyId: ctx.companyId } });
   if (!bill) throw AppError.notFound('Bill not found');
   if (bill.status !== 'DRAFT') throw conflict('Approved bills cannot be edited. Void it and enter a corrected bill.');
+  if (bill.purchaseOrderId) throw conflict('This invoice is matched to a purchase order. Edit it in Procurement › Invoices.');
   await validateLines(ctx.companyId, input.lines);
   const total = input.lines.reduce((s, l) => s + l.amountCents, 0);
   return prisma.$transaction(async (tx) => {
     await tx.vendorBillLine.deleteMany({ where: { billId: id } });
-    return tx.vendorBill.update({
+    const updated = await tx.vendorBill.update({
       where: { id },
       data: {
         vendorId: input.vendorId, billNumber: input.billNumber, description: input.description, memo: input.memo ?? null,
@@ -158,6 +164,8 @@ export async function updateBill(ctx: AccountingContext, id: string, input: Bill
         lines: { create: input.lines.map((l, i) => ({ ...l, position: i })) },
       },
     });
+    await rematchBill(tx, id, { today: ctx.businessDate });
+    return updated;
   });
 }
 
@@ -178,6 +186,7 @@ export async function approveBill(ctx: AccountingContext, id: string) {
     const bill = await tx.vendorBill.findFirst({ where: { id, companyId: ctx.companyId }, include: { lines: true, vendor: true } });
     if (!bill) throw AppError.notFound('Bill not found');
     if (bill.status !== 'DRAFT') throw conflict(`Bill is already ${bill.status.toLowerCase()}`);
+    await ensureMatched(tx, id, ctx.businessDate); // never approve a mismatched invoice
     const ap = await tx.ledgerAccount.findFirstOrThrow({ where: { companyId: ctx.companyId, code: '2000' } });
     const entry = await postEntry(tx, ctx, {
       date: toIsoDay(bill.issueDate), memo: `${bill.vendor.name} – ${bill.description}`, reference: bill.billNumber, source: 'BILL',
@@ -189,6 +198,7 @@ export async function approveBill(ctx: AccountingContext, id: string) {
     const updated = await tx.vendorBill.update({
       where: { id }, data: { status: 'OPEN', accrualEntryId: entry.id, approvedAt: new Date(), approvedById: ctx.userId },
     });
+    await costAdjustmentsForBill(tx, ctx, id); // billed cost replaces PO cost in stock
     await audit(tx, ctx, { action: 'UPDATE', entityType: 'VendorBill', entityId: id, summary: `Approved ${bill.billNumber}; posted ${formatEntryNumber(entry.entryNumber)}` });
     return updated;
   });
@@ -246,6 +256,7 @@ export async function voidBill(ctx: AccountingContext, id: string, input: { date
     if (bill.paidCents > 0) throw conflict('Bills with payments cannot be voided. Record a vendor credit or refund instead.');
     if (bill.accrualEntryId) {
       await reverseEntry(tx, ctx, bill.accrualEntryId, { date: input.date, memo: `Void bill ${bill.billNumber}: ${input.reason}`, allowSourceDocuments: true });
+      await reverseBillAdjustments(tx, ctx, id);
     }
     const updated = await tx.vendorBill.update({ where: { id }, data: { status: 'VOID', memo: `Void: ${input.reason}` } });
     await audit(tx, ctx, { action: 'UPDATE', entityType: 'VendorBill', entityId: id, summary: `Voided ${bill.billNumber}`, changes: { reason: input.reason } });

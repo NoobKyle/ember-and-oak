@@ -1,4 +1,5 @@
 import type { BillStatus } from '@ember/shared';
+import type { OrderLineSpec } from '../catalog';
 import type { AccountCode } from '../chartOfAccounts';
 import { AS_OF } from '../constants';
 import { addDays, type IsoDay } from '../dates';
@@ -19,6 +20,8 @@ export interface BillRecord {
   account: AccountCode;
   accrualEntryId: string;
   paymentEntryId: string | null;
+  /** Itemized lines for purchase-order suppliers (from PO_START); null for single-line bills. */
+  lines: OrderLineSpec[] | null;
 }
 
 export interface BillSpec {
@@ -29,6 +32,7 @@ export interface BillSpec {
   description: string;
   /** Override the payment date (null = left unpaid). */
   payOn?: IsoDay | null;
+  lines?: OrderLineSpec[];
 }
 
 /** Bills from these vendors get stretched when cash is tight. */
@@ -97,7 +101,7 @@ export class BillBook {
       issueDate: spec.issueDate, dueDate, amountCents: spec.amountCents,
       paidCents: paid ? spec.amountCents : 0, paidOn: paid ? payOn : null,
       status: paid ? 'PAID' : 'OPEN',
-      account: spec.account, accrualEntryId, paymentEntryId,
+      account: spec.account, accrualEntryId, paymentEntryId, lines: spec.lines ?? null,
     };
     this.bills.push(record);
     return record;

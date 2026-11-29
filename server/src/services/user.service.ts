@@ -3,6 +3,7 @@ import { prisma } from '../database/client';
 import { AppError } from '../utils/AppError';
 import { getBusinessDate } from './businessDate.service';
 import { getCurrentCompanyId } from './company.service';
+import { syncReminders } from './compliance/calendar';
 
 /** Until authentication exists, the signed-in user is the company owner. */
 async function currentUserRecord() {
@@ -29,7 +30,9 @@ export async function getCurrentUser(): Promise<CurrentUser> {
 }
 
 export async function listNotifications(): Promise<NotificationList> {
-  const { user } = await currentUserRecord();
+  const { user, companyId } = await currentUserRecord();
+  // Compliance reminders are generated on read so the bell always reflects today's deadlines.
+  await syncReminders(prisma, companyId, await getBusinessDate(companyId));
   const rows = await prisma.notification.findMany({ where: { userId: user.id }, orderBy: { createdAt: 'desc' }, take: 20 });
   return {
     unread: rows.filter((n) => !n.readAt).length,

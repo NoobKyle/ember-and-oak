@@ -134,6 +134,9 @@ export interface PaymentRecord {
 
 export interface BillDetail extends BillSummary {
   approvedBy: string | null;
+  matchStatus: 'NOT_REQUIRED' | 'MATCHED' | 'EXCEPTION' | 'OVERRIDDEN';
+  openMatchIssues: Array<{ type: string; message: string }>;
+  purchaseOrder: { id: string; poNumber: string } | null;
   lines: Array<{ id: string; accountId: string; accountCode: string; accountName: string; description: string; amountCents: number }>;
   payments: PaymentRecord[];
   entries: LinkedEntry[];

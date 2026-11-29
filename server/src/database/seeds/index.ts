@@ -2,6 +2,9 @@ import { randomUUID } from 'node:crypto';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { assetSeeds, IN_SERVICE_DATE } from './assets';
 import { buildBankStatements } from './bankStatements';
+import { AS_OF } from './constants';
+import * as hr from './hr';
+import { HANDBOOK_BODY, JOB_DESCRIPTIONS, jobDescriptionBody, employmentAgreement, ONBOARDING_TEMPLATE } from '../../services/hr/templates';
 import { BUDGET_2026, budgetLines } from './budget';
 import { CHART_OF_ACCOUNTS } from './chartOfAccounts';
 import { companySeed, departmentSeeds, userSeeds, type DepartmentCode, type UserKey } from './company';
@@ -12,11 +15,20 @@ import { customerSeeds } from './simulate/catering';
 import { loanSeeds, monthlyPayment } from './simulate/loans';
 import { complianceSeeds, maintenanceSeeds, periodSeeds } from './operations';
 import { documentSeeds, eventSeeds, notificationSeeds } from './timeline';
+import { PO_VENDORS } from './catalog';
+import { insertProcurement } from './procurement';
+import { insertInventory } from './inventory';
+import { insertOperationsCompliance } from './operationsCompliance';
 import { paymentMethodFor, vendorSeeds } from './vendors';
 
 type Tx = Prisma.TransactionClient;
 
 const CHUNK = 500;
+/** Masked, made-up tax ID references (never real EINs). */
+const fictionalTaxRef = (i: number) => `**-***${String(1000 + ((i * 7919 + 4417) % 9000)).padStart(4, '0')}`;
+/** One-time or utility vendors with no W-9 on file. */
+const NO_W9 = new Set(['electric', 'waterGas', 'restaurantSupply']);
+
 async function insertMany<T>(rows: T[], insert: (chunk: T[]) => Promise<unknown>) {
   for (let i = 0; i < rows.length; i += CHUNK) await insert(rows.slice(i, i + CHUNK));
 }
@@ -25,6 +37,37 @@ const optionalDate = (day?: string | null) => (day ? toDate(day) : null);
 
 /** Deletes every row in dependency order (children before parents). */
 async function clearDatabase(tx: Tx) {
+  await tx.checklistRunItem.deleteMany();
+  await tx.checklistRun.deleteMany();
+  await tx.checklistTemplateItem.deleteMany();
+  await tx.checklistTemplate.deleteMany();
+  await tx.sopRevision.deleteMany();
+  await tx.sop.deleteMany();
+  await tx.opsTask.deleteMany();
+  await tx.dailyReport.deleteMany();
+  await tx.incidentPerson.deleteMany();
+  await tx.incident.deleteMany();
+  await tx.regulatoryInspection.deleteMany();
+  await tx.legalRecord.deleteMany();
+  await tx.insurancePolicy.deleteMany();
+  await tx.timeEntry.deleteMany();
+  await tx.shift.deleteMany();
+  await tx.leaveRequest.deleteMany();
+  await tx.inventoryMovement.deleteMany();
+  await tx.inventoryTransaction.deleteMany();
+  await tx.inventoryItem.deleteMany();
+  await tx.storageLocation.deleteMany();
+  await tx.assetDepreciation.deleteMany();
+  await tx.invoiceMatchIssue.deleteMany();
+  await tx.goodsReceiptLine.deleteMany();
+  await tx.goodsReceipt.deleteMany();
+  await tx.purchaseRequestLine.deleteMany();
+  await tx.purchaseRequest.deleteMany();
+  await tx.vendorContract.deleteMany();
+  await tx.vendorNote.deleteMany();
+  await tx.checklistTask.deleteMany();
+  await tx.employmentEvent.deleteMany();
+  await tx.employee.updateMany({ data: { managerId: null } });
   await tx.bankTransaction.deleteMany();
   await tx.bankReconciliation.deleteMany();
   await tx.budgetLine.deleteMany();
@@ -42,6 +85,9 @@ async function clearDatabase(tx: Tx) {
   await tx.payrollItem.deleteMany();
   await tx.loanPayment.deleteMany();
   await tx.vendorBill.deleteMany();
+  await tx.purchaseOrderLine.deleteMany();
+  await tx.purchaseOrder.deleteMany();
+  await tx.purchaseItem.deleteMany();
   await tx.dailySales.deleteMany();
   await tx.payrollRun.deleteMany();
   await tx.journalEntry.updateMany({ data: { reversalOfId: null } });
@@ -79,10 +125,14 @@ export async function runSeed(prisma: PrismaClient): Promise<SeedSummary> {
       const { id: companyId } = await tx.company.create({ data: companySeed });
 
       const ids = await insertReferenceData(tx, companyId);
-      const lineIds = await insertLedger(tx, companyId, sim, ids);
+      const { lineIds, runIdByPeriod, bills } = await insertLedger(tx, companyId, sim, ids);
       await insertTimeline(tx, companyId, ids);
       await insertOperations(tx, companyId, sim, ids);
       await insertFinance(tx, companyId, sim, ids, lineIds);
+      await insertHr(tx, companyId, sim, ids, runIdByPeriod);
+      await insertProcurement(tx, companyId, ids, bills);
+      await insertInventory(tx, companyId, ids, sim, bills);
+      await insertOperationsCompliance(tx, companyId, ids);
     },
     { timeout: 120_000, maxWait: 10_000 },
   );
@@ -90,7 +140,7 @@ export async function runSeed(prisma: PrismaClient): Promise<SeedSummary> {
   return summarize(prisma);
 }
 
-interface IdMaps {
+export interface IdMaps {
   users: Record<UserKey, string>;
   departments: Record<DepartmentCode, string>;
   employees: Map<string, string>;
@@ -117,18 +167,31 @@ async function insertReferenceData(tx: Tx, companyId: string): Promise<IdMaps> {
         employeeNumber: e.employeeNumber, firstName: e.firstName, lastName: e.lastName,
         preferredName: e.preferredName ?? null, email: employeeEmail(e), phone: e.phone, jobTitle: e.jobTitle,
         employmentType: e.employmentType, payType: e.payType, payRateCents: currentRate(e),
-        hireDate: toDate(e.hireDate), status: 'ACTIVE',
+        hireDate: toDate(e.hireDate), status: e.status ?? 'ACTIVE',
         lastReviewOn: optionalDate(e.lastReviewOn), nextReviewOn: optionalDate(e.nextReviewOn),
+        flsaStatus: e.flsaStatus, withholdingBps: Math.round(e.withholdingRate * 10_000),
+        addressLine1: e.address.line1, city: 'Dallas', state: 'TX', postalCode: e.address.postalCode,
+        emergencyContactName: e.emergency.name, emergencyContactRelation: e.emergency.relation, emergencyContactPhone: e.emergency.phone,
+        handbookAcknowledgedOn: e.status === 'ONBOARDING' ? null : toDate(e.employeeNumber === 'EO-1001' ? '2026-01-05' : '2026-01-07'),
+        onboardingCompletedOn: e.status === 'ONBOARDING' || e.payType === 'OWNER_DRAW' ? null : toDate(hr.onboardingDate(e.hireDate, 4)),
       },
     });
     employees.set(e.employeeNumber, created.id);
     if (e.manages) await tx.department.update({ where: { id: departments[e.manages] }, data: { managerId: created.id } });
   }
 
+  for (const e of employeeSeeds) {
+    if (e.manager) await tx.employee.update({ where: { id: employees.get(e.employeeNumber)! }, data: { managerId: employees.get(e.manager)! } });
+  }
+
   const vendors = new Map<string, string>();
-  for (const { key, billPrefix: _prefix, contractStartDate, contractEndDate, ...v } of vendorSeeds) {
+  for (const [i, { key, billPrefix: _prefix, contractStartDate, contractEndDate, ...v }] of vendorSeeds.entries()) {
     const created = await tx.vendor.create({
-      data: { ...v, companyId, contractStartDate: optionalDate(contractStartDate), contractEndDate: optionalDate(contractEndDate) },
+      data: {
+        ...v, companyId, contractStartDate: optionalDate(contractStartDate), contractEndDate: optionalDate(contractEndDate),
+        vendorNumber: `V-${1001 + i}`, taxIdRef: fictionalTaxRef(i), w9OnFile: !NO_W9.has(key),
+        requiresPo: (PO_VENDORS as readonly string[]).includes(key),
+      },
     });
     vendors.set(key, created.id);
   }
@@ -146,11 +209,12 @@ async function insertReferenceData(tx: Tx, companyId: string): Promise<IdMaps> {
   }
 
   const assets = new Map<string, string>();
-  for (const { account: _a, vendor, financedBy, lot: _lot, warrantyMonths, purchaseDate, ...a } of assetSeeds) {
+  for (const { account, vendor, financedBy, lot: _lot, warrantyMonths, purchaseDate, ...a } of assetSeeds) {
     const created = await tx.asset.create({
       data: {
         ...a, companyId, purchaseDate: toDate(purchaseDate), inServiceDate: toDate(IN_SERVICE_DATE),
         warrantyExpiresOn: warrantyMonths ? toDate(addMonths(IN_SERVICE_DATE, warrantyMonths)) : null,
+        depreciationStart: toDate(IN_SERVICE_DATE), accountId: accounts.get(account)!,
         vendorId: vendor ? vendors.get(vendor)! : null,
         loanId: financedBy ? loans.get(financedBy)! : null,
       },
@@ -198,7 +262,8 @@ async function insertLedger(tx: Tx, companyId: string, sim: ReturnType<typeof si
       })),
     }),
   );
-  await insertMany(bills, (chunk) =>
+  // Itemized supplier bills get their lines (tied to PO lines) in insertProcurement.
+  await insertMany(bills.filter((b) => !b.lines), (chunk) =>
     tx.vendorBillLine.createMany({
       data: chunk.map((b) => ({ billId: b.id, accountId: ids.accounts.get(b.account)!, description: b.description, amountCents: b.amountCents })),
     }),
@@ -228,6 +293,7 @@ async function insertLedger(tx: Tx, companyId: string, sim: ReturnType<typeof si
     tx.payrollRun.createMany({
       data: chunk.map(({ items: _items, ...r }) => ({
         ...r, companyId, periodStart: toDate(r.periodStart), periodEnd: toDate(r.periodEnd), payDate: toDate(r.payDate),
+        approvedAt: toDate(r.periodEnd),
       })),
     }),
   );
@@ -239,7 +305,7 @@ async function insertLedger(tx: Tx, companyId: string, sim: ReturnType<typeof si
   await insertMany(sim.dailySales, (chunk) =>
     tx.dailySales.createMany({ data: chunk.map((d) => ({ ...d, companyId, date: toDate(d.date) })) }),
   );
-  return lineIds;
+  return { lineIds, runIdByPeriod: new Map(runs.map((r) => [r.periodStart, r.id])), bills };
 }
 
 async function insertTimeline(tx: Tx, companyId: string, ids: IdMaps) {
@@ -259,6 +325,8 @@ async function insertTimeline(tx: Tx, companyId: string, ids: IdMaps) {
   await tx.document.createMany({
     data: documentSeeds.map((d) => ({
       companyId, title: d.title, category: d.category, description: d.description, fileName: d.fileName,
+      documentType: d.category === 'HR' ? 'TRAINING' : d.title === 'Employee Handbook' ? 'HANDBOOK' : null,
+      body: d.title === 'Employee Handbook' ? HANDBOOK_BODY : null,
       mimeType: 'application/pdf', sizeBytes: 120_000 + d.fileName.length * 3_100,
       storageKey: `documents/${d.fileName}`, issuedAt: toDate(d.issuedAt), expiresAt: optionalDate(d.expiresAt),
       vendorId: d.vendor ? ids.vendors.get(d.vendor)! : null,
@@ -317,17 +385,29 @@ async function insertOperations(tx: Tx, companyId: string, sim: ReturnType<typeo
     })),
   });
 
+  // Request numbers follow the order requests were reported.
+  const byReported = [...maintenanceSeeds].sort((a, b) => (a.reportedOn ?? a.dueDate).localeCompare(b.reportedOn ?? b.dueDate) || a.title.localeCompare(b.title));
+  const requestNumber = new Map(byReported.map((m, i) => [m, `MR-${1001 + i}`]));
   await tx.maintenanceTask.createMany({
-    data: maintenanceSeeds.map(({ asset, vendor, dueDate, completedOn, ...m }) => ({
-      ...m, companyId, assetId: asset ? ids.assets.get(asset)! : null, vendorId: vendor ? ids.vendors.get(vendor)! : null,
-      dueDate: toDate(dueDate), completedOn: optionalDate(completedOn), costCents: m.costCents ?? null,
-    })),
+    data: maintenanceSeeds.map((seed) => {
+      const { asset, vendor, dueDate, completedOn, requestedBy, reportedOn, assignedTo, closedBy, ...m } = seed;
+      const done = m.status === 'RESOLVED' || m.status === 'CLOSED';
+      return {
+        ...m, companyId, requestNumber: requestNumber.get(seed)!, assetId: asset ? ids.assets.get(asset)! : null, vendorId: vendor ? ids.vendors.get(vendor)! : null,
+        assignedEmployeeId: assignedTo ? ids.employees.get(assignedTo)! : null,
+        dueDate: toDate(dueDate), completedOn: optionalDate(completedOn), costCents: m.costCents ?? null,
+        resolvedOn: done ? optionalDate(completedOn) : null, closedOn: m.status === 'CLOSED' ? optionalDate(completedOn) : null,
+        closedById: closedBy ? ids.employees.get(closedBy)! : null,
+        requestedById: requestedBy ? ids.employees.get(requestedBy)! : null, reportedOn: toDate(reportedOn ?? dueDate),
+      };
+    }),
   });
 
   const documents = new Map((await tx.document.findMany({ select: { id: true, title: true } })).map((d) => [d.title, d.id]));
   await tx.complianceItem.createMany({
-    data: complianceSeeds.map(({ document, dueDate, completedOn, ...c }) => ({
-      ...c, companyId, dueDate: toDate(dueDate), completedOn: optionalDate(completedOn),
+    data: complianceSeeds.map(({ document, dueDate, completedOn, completedBy, ...c }) => ({
+      ...c, companyId, dueDate: toDate(dueDate), completedOn: optionalDate(completedOn), completedById: completedBy ? ids.employees.get(completedBy)! : null,
+      kind: ['PERMIT', 'INSURANCE', 'LICENSE'].includes(c.category) ? 'RENEWAL' : 'FILING',
       status: completedOn ? 'COMPLETED' : 'UPCOMING', documentId: document ? documents.get(document) ?? null : null,
     })),
   });
@@ -367,6 +447,111 @@ async function insertFinance(
   });
 }
 
+async function insertHr(tx: Tx, companyId: string, sim: ReturnType<typeof simulateBusiness>, ids: IdMaps, runIdByPeriod: Map<string, string>) {
+  const emp = (n: string) => ids.employees.get(n)!;
+  const seedOf = (n: string) => employeeSeeds.find((e) => e.employeeNumber === n)!;
+  const fullName = (n: string) => `${seedOf(n).firstName} ${seedOf(n).lastName}`;
+
+  await tx.employmentEvent.createMany({
+    data: hr.buildEvents().map((e) => ({
+      companyId, employeeId: emp(e.employee), type: e.type, effectiveDate: toDate(e.date), summary: e.summary,
+      fromValue: e.from ? JSON.stringify(e.from) : null, toValue: e.to ? JSON.stringify(e.to) : null, reason: e.reason ?? null,
+      createdById: ids.users.owner,
+    })),
+  });
+
+  // Onboarding checklists: complete for everyone on staff; Kofi is partway through.
+  const kofiDone = new Set(['w4', 'direct_deposit', 'food_handler']);
+  await tx.checklistTask.createMany({
+    data: employeeSeeds.filter((e) => e.payType !== 'OWNER_DRAW').flatMap((e) =>
+      ONBOARDING_TEMPLATE.map((t, i) => {
+        const done = e.status === 'ONBOARDING' ? kofiDone.has(t.key) : true;
+        return {
+          companyId, employeeId: emp(e.employeeNumber), kind: 'ONBOARDING', key: t.key, title: t.title, description: t.description,
+          required: t.required, position: i,
+          completedOn: done ? toDate(e.status === 'ONBOARDING' ? '2026-11-20' : hr.onboardingDate(e.hireDate, i)) : null,
+          completedById: done ? ids.users.asstManager : null,
+        };
+      }),
+    ),
+  });
+
+  const shifts = hr.buildShifts();
+  const shiftIds = new Map<string, string>();
+  for (const s of shifts) {
+    const created = await tx.shift.create({
+      data: { companyId, employeeId: emp(s.employee), date: toDate(s.date), startMinute: s.start, endMinute: s.end, breakMinutes: s.break, station: s.station },
+    });
+    shiftIds.set(s.key, created.id);
+  }
+  const paidRunId = runIdByPeriod.get(hr.PAID_PERIOD.start) ?? null;
+  await tx.timeEntry.createMany({
+    data: hr.buildTimeEntries(shifts, sim.payrollRuns, AS_OF).map((t) => ({
+      companyId, employeeId: emp(t.employee), shiftId: t.shiftKey ? shiftIds.get(t.shiftKey) ?? null : null, date: toDate(t.date),
+      clockIn: t.clockIn, clockOut: t.clockOut, breakMinutes: t.break, status: t.status,
+      approvedById: t.approvedOn ? ids.users.asstManager : null, approvedAt: optionalDate(t.approvedOn),
+      payrollRunId: t.inPaidRun ? paidRunId : null, notes: t.notes ?? null,
+    })),
+  });
+
+  await tx.leaveRequest.createMany({
+    data: hr.leaveSeeds.map((l) => ({
+      companyId, employeeId: emp(l.employee), type: l.type, startDate: toDate(l.start), endDate: toDate(l.end), hours: l.hours,
+      status: l.status, reason: l.reason, createdAt: toDate(l.created),
+      decisionNote: 'note' in l ? l.note : null, decidedOn: 'decided' in l ? toDate(l.decided) : null,
+      decidedById: 'decided' in l ? ids.users.asstManager : null,
+    })),
+  });
+
+  // HR documents (fictional text).
+  const company = await tx.company.findUniqueOrThrow({ where: { id: companyId } });
+  const departments = await tx.department.findMany({ where: { companyId } });
+  const deptName = (code: string) => departments.find((d) => d.code === code)?.name ?? null;
+  const docs: Prisma.DocumentCreateManyInput[] = [];
+  const doc = (d: { title: string; type: string; employee?: string; issued: string; expires?: string | null; body: string; description?: string }) =>
+    docs.push({
+      companyId, title: d.title, category: 'HR', documentType: d.type, description: d.description ?? null,
+      fileName: `${d.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}.pdf`, mimeType: 'application/pdf',
+      sizeBytes: 40_000 + d.body.length * 2, storageKey: `hr/${d.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.pdf`,
+      employeeId: d.employee ? emp(d.employee) : null, issuedAt: toDate(d.issued), expiresAt: optionalDate(d.expires ?? null),
+      uploadedById: ids.users.asstManager, body: d.body,
+    });
+
+  for (const j of JOB_DESCRIPTIONS) doc({ title: `Job Description – ${j.title}`, type: 'JOB_DESCRIPTION', issued: '2025-04-15', body: jobDescriptionBody(j), description: j.summary });
+
+  for (const e of employeeSeeds) {
+    if (e.payType === 'OWNER_DRAW' || e.status === 'ONBOARDING') continue;
+    const n = e.employeeNumber;
+    const mgr = e.manager ? fullName(e.manager) : null;
+    doc({
+      title: `Employment Agreement – ${fullName(n)}`, type: 'EMPLOYMENT_AGREEMENT', employee: n, issued: e.hireDate,
+      body: employmentAgreement({
+        company, employee: { ...e, payRateCents: e.rates[0]!.cents }, department: deptName(e.department), manager: mgr,
+        startDate: e.hireDate, signedBy: 'Tendai Moyo, Owner',
+      }),
+    });
+    doc({ title: `New-Hire Paperwork – ${fullName(n)}`, type: 'ONBOARDING', employee: n, issued: e.hireDate, body: hr.onboardingRecordBody(fullName(n), n, e.hireDate) });
+    if (n !== 'EO-1003' && n !== 'EO-1002') {
+      const completed = hr.onboardingDate(e.hireDate, 4); // certificate earned in the first week
+      doc({ title: `Food Handler Certificate – ${fullName(n)}`, type: 'TRAINING', employee: n, issued: completed, expires: addMonths(completed, 24),
+        body: hr.trainingBody(fullName(n), 'Texas Food Handler (ANSI-accredited)', 'Lone Star Food Safety Online', completed, addMonths(completed, 24)) });
+    }
+    doc({ title: `Allergen Awareness Training – ${fullName(n)}`, type: 'TRAINING', employee: n, issued: '2026-01-12',
+      body: hr.trainingBody(fullName(n), 'Allergen awareness and cross-contact', 'In-house (Wanjiru Kamau)', '2026-01-12', null) });
+    if (e.department === 'BAR') {
+      doc({ title: `Espresso Bar Certification – ${fullName(n)}`, type: 'TRAINING', employee: n, issued: addMonths(e.hireDate, 1),
+        body: hr.trainingBody(fullName(n), 'Espresso bar fundamentals (dial-in, milk, workflow)', 'Trinity River Roasters training lab', addMonths(e.hireDate, 1), null) });
+    }
+    const review = hr.REVIEWS[n];
+    if (review && e.lastReviewOn) {
+      doc({ title: `Performance Review ${e.lastReviewOn.slice(0, 7)} – ${fullName(n)}`, type: 'PERFORMANCE_REVIEW', employee: n, issued: e.lastReviewOn,
+        body: hr.reviewBody(fullName(n), e.jobTitle, e.lastReviewOn, mgr ?? 'Tendai Moyo', review) });
+    }
+  }
+  doc({ title: hr.DISCIPLINARY.title + ' – Amara Okonkwo', type: 'DISCIPLINARY', employee: hr.DISCIPLINARY.employee, issued: hr.DISCIPLINARY.date, body: hr.DISCIPLINARY.body });
+  await tx.document.createMany({ data: docs });
+}
+
 async function summarize(prisma: PrismaClient): Promise<SeedSummary> {
   const [companies, users, departments, employees, vendors, assets, ledgerAccounts, journalEntries, journalLines,
     vendorBills, loans, loanPayments, payrollRuns, payrollItems, dailySales, events, documents, notifications, auditLogs] =
@@ -382,10 +567,19 @@ async function summarize(prisma: PrismaClient): Promise<SeedSummary> {
     prisma.complianceItem.count(), prisma.accountingPeriod.count(), prisma.vendorPayment.count(),
     prisma.customerPayment.count(), prisma.budgetLine.count(), prisma.bankTransaction.count(), prisma.bankReconciliation.count(),
   ]);
+  const [employmentEvents, shifts, timeEntries, leaveRequests, checklistTasks] = await Promise.all([
+    prisma.employmentEvent.count(), prisma.shift.count(), prisma.timeEntry.count(), prisma.leaveRequest.count(), prisma.checklistTask.count(),
+  ]);
+  const [sops, sopRevisions, checklistRuns, opsTasks, incidents, legalRecords, inspections, insurancePolicies] = await Promise.all([
+    prisma.sop.count(), prisma.sopRevision.count(), prisma.checklistRun.count(), prisma.opsTask.count(), prisma.incident.count(),
+    prisma.legalRecord.count(), prisma.regulatoryInspection.count(), prisma.insurancePolicy.count(),
+  ]);
   return {
+    sops, sopRevisions, checklistRuns, opsTasks, incidents, legalRecords, inspections, insurancePolicies,
     companies, users, departments, employees, vendors, assets, ledgerAccounts, journalEntries, journalLines,
     vendorBills, loans, loanPayments, payrollRuns, payrollItems, dailySales, events, documents, notifications, auditLogs,
     customers, customerInvoices, maintenanceTasks, complianceItems, accountingPeriods,
     vendorPayments, customerPayments, budgetLines: budgetLinesCount, bankTransactions, bankReconciliations,
+    employmentEvents, shifts, timeEntries, leaveRequests, checklistTasks,
   };
 }

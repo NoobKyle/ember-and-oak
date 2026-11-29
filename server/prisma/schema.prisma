@@ -50,29 +50,52 @@ model Company {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  users             User[]
-  departments       Department[]
-  employees         Employee[]
-  vendors           Vendor[]
-  documents         Document[]
-  notifications     Notification[]
-  auditLogs         AuditLog[]
-  assets            Asset[]
-  ledgerAccounts    LedgerAccount[]
-  journalEntries    JournalEntry[]
-  vendorBills       VendorBill[]
-  loans             Loan[]
-  payrollRuns       PayrollRun[]
-  dailySales        DailySales[]
-  events            CompanyEvent[]
-  customers         Customer[]
-  customerInvoices  CustomerInvoice[]
-  maintenanceTasks  MaintenanceTask[]
-  complianceItems   ComplianceItem[]
-  accountingPeriods AccountingPeriod[]
-  budgets           Budget[]
-  bankTransactions  BankTransaction[]
-  reconciliations   BankReconciliation[]
+  users              User[]
+  departments        Department[]
+  employees          Employee[]
+  vendors            Vendor[]
+  documents          Document[]
+  notifications      Notification[]
+  auditLogs          AuditLog[]
+  assets             Asset[]
+  ledgerAccounts     LedgerAccount[]
+  journalEntries     JournalEntry[]
+  vendorBills        VendorBill[]
+  loans              Loan[]
+  payrollRuns        PayrollRun[]
+  dailySales         DailySales[]
+  events             CompanyEvent[]
+  customers          Customer[]
+  customerInvoices   CustomerInvoice[]
+  maintenanceTasks   MaintenanceTask[]
+  complianceItems    ComplianceItem[]
+  accountingPeriods  AccountingPeriod[]
+  budgets            Budget[]
+  bankTransactions   BankTransaction[]
+  reconciliations    BankReconciliation[]
+  employmentEvents   EmploymentEvent[]
+  checklistTasks     ChecklistTask[]
+  shifts             Shift[]
+  timeEntries        TimeEntry[]
+  leaveRequests      LeaveRequest[]
+  purchaseItems      PurchaseItem[]
+  purchaseRequests   PurchaseRequest[]
+  purchaseOrders     PurchaseOrder[]
+  goodsReceipts      GoodsReceipt[]
+  vendorContracts    VendorContract[]
+  vendorNotes        VendorNote[]
+  storageLocations   StorageLocation[]
+  inventoryItems     InventoryItem[]
+  inventoryTxns      InventoryTransaction[]
+  sops               Sop[]
+  checklistTemplates ChecklistTemplate[]
+  checklistRuns      ChecklistRun[]
+  opsTasks           OpsTask[]
+  dailyReports       DailyReport[]
+  incidents          Incident[]
+  legalRecords       LegalRecord[]
+  inspections        RegulatoryInspection[]
+  insurancePolicies  InsurancePolicy[]
 }
 
 model User {
@@ -123,35 +146,61 @@ model Department {
 }
 
 model Employee {
-  id              String    @id @default(cuid())
-  companyId       String
-  departmentId    String?
-  userId          String?   @unique
-  employeeNumber  String
-  firstName       String
-  lastName        String
-  preferredName   String?
-  email           String?
-  phone           String?
-  jobTitle        String
-  employmentType  String    @default("PART_TIME")
-  payType         String    @default("HOURLY")
-  payRateCents    Int
-  hireDate        DateTime
-  terminationDate DateTime?
-  lastReviewOn    DateTime?
-  nextReviewOn    DateTime?
-  status          String    @default("ACTIVE")
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
+  id                       String    @id @default(cuid())
+  companyId                String
+  departmentId             String?
+  userId                   String?   @unique
+  employeeNumber           String
+  firstName                String
+  lastName                 String
+  preferredName            String?
+  email                    String?
+  phone                    String?
+  jobTitle                 String
+  employmentType           String    @default("PART_TIME")
+  payType                  String    @default("HOURLY")
+  payRateCents             Int
+  hireDate                 DateTime
+  terminationDate          DateTime?
+  lastReviewOn             DateTime?
+  nextReviewOn             DateTime?
+  /// ONBOARDING | ACTIVE | ON_LEAVE | TERMINATED
+  status                   String    @default("ACTIVE")
+  /// EXEMPT (salaried, no overtime) | NON_EXEMPT (hourly, overtime over 40 h/week)
+  flsaStatus               String    @default("NON_EXEMPT")
+  /// Simplified federal withholding estimate in basis points (500 = 5%). Educational only.
+  withholdingBps           Int       @default(0)
+  managerId                String?
+  addressLine1             String?
+  city                     String?
+  state                    String?
+  postalCode               String?
+  emergencyContactName     String?
+  emergencyContactRelation String?
+  emergencyContactPhone    String?
+  handbookAcknowledgedOn   DateTime?
+  onboardingCompletedOn    DateTime?
+  terminationReason        String?
+  rehireEligible           Boolean?
+  createdAt                DateTime  @default(now())
+  updatedAt                DateTime  @updatedAt
 
-  company            Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  department         Department?   @relation("DepartmentMembers", fields: [departmentId], references: [id], onDelete: SetNull)
-  user               User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
-  managedDepartments Department[]  @relation("DepartmentManager")
+  company            Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  department         Department?       @relation("DepartmentMembers", fields: [departmentId], references: [id], onDelete: SetNull)
+  user               User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
+  managedDepartments Department[]      @relation("DepartmentManager")
   documents          Document[]
   payrollItems       PayrollItem[]
   journalLines       JournalLine[]
+  manager            Employee?         @relation("EmployeeManager", fields: [managerId], references: [id], onDelete: SetNull)
+  directReports      Employee[]        @relation("EmployeeManager")
+  events             EmploymentEvent[]
+  checklistTasks     ChecklistTask[]
+  shifts             Shift[]
+  timeEntries        TimeEntry[]
+  leaveRequests      LeaveRequest[]
+  purchaseRequests   PurchaseRequest[]
+  goodsReceipts      GoodsReceipt[]
 
   @@unique([companyId, employeeNumber])
   @@index([companyId])
@@ -162,7 +211,15 @@ model Employee {
 model Vendor {
   id            String  @id @default(cuid())
   companyId     String
+  /// Human-facing vendor ID, e.g. V-1001.
+  vendorNumber  String
   name          String
+  /// Fictional, masked tax ID reference (e.g. **-***4417). Never a real EIN.
+  taxIdRef      String?
+  w9OnFile      Boolean @default(false)
+  /// Inventory suppliers must invoice against a purchase order (three-way match).
+  requiresPo    Boolean @default(false)
+  statusReason  String?
   category      String
   contactName   String?
   email         String?
@@ -185,14 +242,22 @@ model Vendor {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  company          Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  documents        Document[]
-  bills            VendorBill[]
-  assets           Asset[]
-  journalLines     JournalLine[]
-  maintenanceTasks MaintenanceTask[]
+  company           Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  documents         Document[]
+  bills             VendorBill[]
+  assets            Asset[]
+  journalLines      JournalLine[]
+  maintenanceTasks  MaintenanceTask[]
+  contracts         VendorContract[]
+  vendorNotes       VendorNote[]
+  items             PurchaseItem[]
+  purchaseRequests  PurchaseRequest[]
+  purchaseOrders    PurchaseOrder[]
+  inventoryItems    InventoryItem[]
+  insurancePolicies InsurancePolicy[]
 
   @@unique([companyId, name])
+  @@unique([companyId, vendorNumber])
   @@index([companyId])
   @@index([category])
   @@index([status])
@@ -219,14 +284,23 @@ model Document {
   issuedAt     DateTime?
   expiresAt    DateTime?
   status       String    @default("ACTIVE")
+  /// Finer type within a category, e.g. EMPLOYMENT_AGREEMENT, JOB_DESCRIPTION, PERFORMANCE_REVIEW.
+  documentType String?
+  /// Readable document text (markdown). Fictional content.
+  body         String?
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 
-  company         Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  vendor          Vendor?          @relation(fields: [vendorId], references: [id], onDelete: SetNull)
-  employee        Employee?        @relation(fields: [employeeId], references: [id], onDelete: SetNull)
-  uploadedBy      User?            @relation("DocumentUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
+  company         Company                @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  vendor          Vendor?                @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  employee        Employee?              @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  uploadedBy      User?                  @relation("DocumentUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
   complianceItems ComplianceItem[]
+  contracts       VendorContract[]
+  legalRecords    LegalRecord[]
+  inspections     RegulatoryInspection[]
+  policies        InsurancePolicy[]
+  sops            Sop[]
 
   @@index([companyId])
   @@index([category])
@@ -236,6 +310,7 @@ model Document {
   @@index([vendorId])
   @@index([employeeId])
   @@index([uploadedById])
+  @@index([documentType])
 }
 
 model Notification {
@@ -246,6 +321,8 @@ model Notification {
   title     String
   message   String
   link      String?
+  /// Stable key for generated reminders so re-running the sync never duplicates.
+  key       String?
   readAt    DateTime?
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
@@ -253,6 +330,7 @@ model Notification {
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
   user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@unique([userId, key])
   @@index([companyId])
   @@index([userId, readAt])
 }
@@ -285,33 +363,44 @@ model AuditLog {
 // ─────────────────────────────────────────────────────────────────────────────
 
 model Asset {
-  id                String    @id @default(cuid())
-  companyId         String
-  assetTag          String
-  name              String
-  category          String
-  make              String?
-  model             String?
-  serialNumber      String?
-  location          String?
-  purchaseDate      DateTime
-  inServiceDate     DateTime
-  costCents         Int
-  salvageCents      Int       @default(0)
-  usefulLifeMonths  Int
-  condition         String    @default("GOOD")
-  status            String    @default("IN_SERVICE")
-  warrantyExpiresOn DateTime?
-  notes             String?
-  vendorId          String?
-  loanId            String?
-  createdAt         DateTime  @default(now())
-  updatedAt         DateTime  @updatedAt
+  id                 String    @id @default(cuid())
+  companyId          String
+  assetTag           String
+  name               String
+  category           String
+  make               String?
+  model              String?
+  serialNumber       String?
+  location           String?
+  purchaseDate       DateTime
+  inServiceDate      DateTime
+  costCents          Int
+  salvageCents       Int       @default(0)
+  usefulLifeMonths   Int
+  condition          String    @default("GOOD")
+  status             String    @default("IN_SERVICE")
+  warrantyExpiresOn  DateTime?
+  notes              String?
+  vendorId           String?
+  loanId             String?
+  /// STRAIGHT_LINE (the only method for now).
+  depreciationMethod String    @default("STRAIGHT_LINE")
+  /// First month depreciated (full-month convention).
+  depreciationStart  DateTime?
+  /// Fixed-asset ledger account (1500–1530).
+  accountId          String?
+  /// Vendor bill that recorded the purchase, when there is one.
+  billId             String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
 
-  company          Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  vendor           Vendor?           @relation(fields: [vendorId], references: [id], onDelete: SetNull)
-  loan             Loan?             @relation(fields: [loanId], references: [id], onDelete: SetNull)
+  company          Company                 @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  vendor           Vendor?                 @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  loan             Loan?                   @relation(fields: [loanId], references: [id], onDelete: SetNull)
   maintenanceTasks MaintenanceTask[]
+  depreciation     AssetDepreciation[]
+  checklistItems   ChecklistTemplateItem[]
+  incidents        Incident[]
 
   @@unique([companyId, assetTag])
   @@index([companyId])
@@ -354,6 +443,8 @@ model LedgerAccount {
   customerPayments CustomerPayment[]
   bankTransactions BankTransaction[]
   reconciliations  BankReconciliation[]
+  purchaseItems    PurchaseItem[]
+  poLines          PurchaseOrderLine[]
 
   @@unique([companyId, code])
   @@index([companyId])
@@ -390,7 +481,8 @@ model JournalEntry {
   billAccruals     VendorBill[]      @relation("BillAccrual")
   billPayments     VendorBill[]      @relation("BillPayment")
   loanPayments     LoanPayment[]
-  payrollRuns      PayrollRun[]
+  payrollRuns      PayrollRun[]      @relation("PayrollAccrual")
+  payrollPayments  PayrollRun[]      @relation("PayrollPayment")
   dailySales       DailySales[]
   invoiceAccruals  CustomerInvoice[] @relation("InvoiceAccrual")
   invoicePayments  CustomerInvoice[] @relation("InvoicePayment")
@@ -447,22 +539,31 @@ model VendorBill {
   paymentEntryId   String?
   approvedAt       DateTime?
   approvedById     String?
+  purchaseOrderId  String?
+  /// NOT_REQUIRED | MATCHED | EXCEPTION | OVERRIDDEN (three-way match result).
+  matchStatus      String    @default("NOT_REQUIRED")
+  matchedAt        DateTime?
+  overrideReason   String?
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
-  company        Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  vendor         Vendor           @relation(fields: [vendorId], references: [id], onDelete: Restrict)
-  approvedBy     User?            @relation("BillApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
+  company        Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  vendor         Vendor              @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+  purchaseOrder  PurchaseOrder?      @relation(fields: [purchaseOrderId], references: [id], onDelete: SetNull)
+  matchIssues    InvoiceMatchIssue[]
+  approvedBy     User?               @relation("BillApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
   lines          VendorBillLine[]
   payments       VendorPayment[]
-  expenseAccount LedgerAccount    @relation(fields: [expenseAccountId], references: [id], onDelete: Restrict)
-  accrualEntry   JournalEntry?    @relation("BillAccrual", fields: [accrualEntryId], references: [id], onDelete: SetNull)
-  paymentEntry   JournalEntry?    @relation("BillPayment", fields: [paymentEntryId], references: [id], onDelete: SetNull)
+  expenseAccount LedgerAccount       @relation(fields: [expenseAccountId], references: [id], onDelete: Restrict)
+  accrualEntry   JournalEntry?       @relation("BillAccrual", fields: [accrualEntryId], references: [id], onDelete: SetNull)
+  paymentEntry   JournalEntry?       @relation("BillPayment", fields: [paymentEntryId], references: [id], onDelete: SetNull)
 
-  @@unique([vendorId, billNumber])
+  @@index([vendorId, billNumber])
   @@index([companyId])
   @@index([status])
   @@index([dueDate])
+  @@index([purchaseOrderId])
+  @@index([matchStatus])
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -521,23 +622,30 @@ model LoanPayment {
 // ─────────────────────────────────────────────────────────────────────────────
 
 model PayrollRun {
-  id                 String   @id @default(cuid())
+  id                 String    @id @default(cuid())
   companyId          String
   periodStart        DateTime
   periodEnd          DateTime
   payDate            DateTime
-  status             String   @default("PAID")
+  status             String    @default("PAID")
   grossCents         Int
   employeeTaxesCents Int // employee FICA + federal withholding
   netCents           Int
   employerTaxesCents Int // employer FICA + FUTA + SUTA
+  /// Accrual entry (wages and taxes recognized at period end).
   entryId            String?
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
+  /// Net pay disbursement entry.
+  paymentEntryId     String?
+  approvedAt         DateTime?
+  notes              String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
 
-  company Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  entry   JournalEntry? @relation(fields: [entryId], references: [id], onDelete: SetNull)
-  items   PayrollItem[]
+  company      Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  entry        JournalEntry? @relation("PayrollAccrual", fields: [entryId], references: [id], onDelete: SetNull)
+  paymentEntry JournalEntry? @relation("PayrollPayment", fields: [paymentEntryId], references: [id], onDelete: SetNull)
+  items        PayrollItem[]
+  timeEntries  TimeEntry[]
 
   @@unique([companyId, periodStart])
   @@index([payDate])
@@ -548,6 +656,9 @@ model PayrollItem {
   runId                   String
   employeeId              String
   hoursWorked             Float
+  /// Worked time in whole minutes (hourly staff). Overtime is non-exempt time over 40 h in a workweek.
+  regularMinutes          Int    @default(0)
+  overtimeMinutes         Int    @default(0)
   rateCents               Int // hourly rate, or salary per period for salaried staff
   grossCents              Int
   employeeFicaCents       Int
@@ -683,20 +794,45 @@ model CustomerInvoice {
 // ─────────────────────────────────────────────────────────────────────────────
 
 model MaintenanceTask {
-  id          String    @id @default(cuid())
-  companyId   String
-  assetId     String?
-  vendorId    String?
-  title       String
-  description String?
-  priority    String    @default("MEDIUM") // LOW | MEDIUM | HIGH
-  status      String    @default("OPEN") // OPEN | SCHEDULED | COMPLETED | CANCELLED
-  dueDate     DateTime
-  completedOn DateTime?
-  costCents   Int?
-  recurrence  String? // e.g. QUARTERLY, SEMIANNUAL
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  id                 String    @id @default(cuid())
+  companyId          String
+  assetId            String?
+  vendorId           String?
+  title              String
+  description        String?
+  priority           String    @default("MEDIUM") // LOW | MEDIUM | HIGH
+  /// Human-facing request ID, e.g. MR-1001.
+  requestNumber      String?
+  /// OPEN | ASSIGNED | IN_PROGRESS | WAITING_PARTS | RESOLVED | CLOSED | CANCELLED
+  status             String    @default("OPEN")
+  /// In-house technician (employee), as an alternative or addition to a vendor.
+  assignedEmployeeId String?
+  statusNote         String?
+  resolvedOn         DateTime?
+  closedOn           DateTime?
+  closedById         String?
+  dueDate            DateTime
+  completedOn        DateTime?
+  costCents          Int?
+  recurrence         String? // e.g. QUARTERLY, SEMIANNUAL
+  /// REQUEST | PREVENTIVE | REPAIR | INSPECTION | WARRANTY_CLAIM
+  type               String    @default("PREVENTIVE")
+  requestedById      String?
+  reportedOn         DateTime?
+  resolution         String?
+  /// PASS | NEEDS_ATTENTION | FAIL (inspections)
+  inspectionResult   String?
+  /// FILED | APPROVED | DENIED (warranty claims)
+  claimStatus        String?
+  claimRef           String?
+  recoveredCents     Int?
+  /// How the cost was recorded: VENDOR_BILL | CARD | WARRANTY | NONE
+  costMethod         String?
+  billId             String?
+  journalEntryId     String?
+  followUpOfId       String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
   asset   Asset?  @relation(fields: [assetId], references: [id], onDelete: SetNull)
@@ -708,19 +844,27 @@ model MaintenanceTask {
 }
 
 model ComplianceItem {
-  id          String    @id @default(cuid())
-  companyId   String
-  title       String
-  category    String // TAX | PERMIT | INSURANCE | LICENSE | LABOR | CORPORATE
-  authority   String
-  description String?
-  dueDate     DateTime
-  completedOn DateTime?
-  status      String    @default("UPCOMING") // UPCOMING | COMPLETED | WAIVED
-  recurrence  String? // MONTHLY | QUARTERLY | ANNUAL | ONE_TIME
-  documentId  String?
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  id              String    @id @default(cuid())
+  companyId       String
+  title           String
+  category        String // TAX | PERMIT | INSURANCE | LICENSE | LABOR | CORPORATE
+  authority       String
+  description     String?
+  dueDate         DateTime
+  completedOn     DateTime?
+  status          String    @default("UPCOMING") // UPCOMING | COMPLETED | WAIVED
+  recurrence      String? // MONTHLY | QUARTERLY | ANNUAL | ONE_TIME
+  /// FILING | RENEWAL | INSPECTION | REVIEW
+  kind            String    @default("FILING")
+  /// Due-date rule used to schedule the next occurrence, e.g. SALES_TAX_MONTHLY.
+  rule            String?
+  completedById   String?
+  confirmationRef String?
+  notes           String?
+  nextItemId      String?
+  documentId      String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
   company  Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
   document Document? @relation(fields: [documentId], references: [id], onDelete: SetNull)
@@ -751,18 +895,23 @@ model AccountingPeriod {
 // ─────────────────────────────────────────────────────────────────────────────
 
 model VendorBillLine {
-  id          String @id @default(cuid())
-  billId      String
-  accountId   String
-  description String
-  amountCents Int
-  position    Int    @default(0)
+  id             String  @id @default(cuid())
+  billId         String
+  accountId      String
+  description    String
+  amountCents    Int
+  position       Int     @default(0)
+  poLineId       String?
+  quantity       Int?
+  unitPriceCents Int?
 
-  bill    VendorBill    @relation(fields: [billId], references: [id], onDelete: Cascade)
-  account LedgerAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  bill    VendorBill         @relation(fields: [billId], references: [id], onDelete: Cascade)
+  account LedgerAccount      @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  poLine  PurchaseOrderLine? @relation(fields: [poLineId], references: [id], onDelete: SetNull)
 
   @@index([billId])
   @@index([accountId])
+  @@index([poLineId])
 }
 
 model VendorPayment {
@@ -901,4 +1050,828 @@ model BankReconciliation {
 
   @@unique([cashAccountId, statementDate])
   @@index([companyId, status])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Human resources
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// Append-only employment history: hires, promotions, pay and status changes.
+model EmploymentEvent {
+  id            String   @id @default(cuid())
+  companyId     String
+  employeeId    String
+  /// HIRE | PROMOTION | COMPENSATION_CHANGE | STATUS_CHANGE | DEPARTMENT_CHANGE | TERMINATION | REVIEW
+  type          String
+  effectiveDate DateTime
+  summary       String
+  /// JSON snapshots of the changed fields.
+  fromValue     String?
+  toValue       String?
+  reason        String?
+  createdById   String?
+  createdAt     DateTime @default(now())
+
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId, effectiveDate])
+  @@index([type])
+}
+
+model ChecklistTask {
+  id            String    @id @default(cuid())
+  companyId     String
+  employeeId    String
+  /// ONBOARDING | OFFBOARDING
+  kind          String
+  key           String
+  title         String
+  description   String?
+  required      Boolean   @default(true)
+  position      Int       @default(0)
+  completedOn   DateTime?
+  completedById String?
+
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, kind, key])
+}
+
+/// A scheduled shift. Times are minutes after midnight (360 = 6:00 AM).
+model Shift {
+  id           String   @id @default(cuid())
+  companyId    String
+  employeeId   String
+  date         DateTime
+  startMinute  Int
+  endMinute    Int
+  breakMinutes Int      @default(0)
+  station      String?
+  notes        String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  company     Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee    Employee    @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  timeEntries TimeEntry[]
+
+  @@index([companyId, date])
+  @@index([employeeId, date])
+}
+
+/// A clocked work period (timesheet line). Times are minutes after midnight.
+model TimeEntry {
+  id           String    @id @default(cuid())
+  companyId    String
+  employeeId   String
+  shiftId      String?
+  date         DateTime
+  clockIn      Int
+  clockOut     Int
+  breakMinutes Int       @default(0)
+  /// PENDING | APPROVED | REJECTED
+  status       String    @default("PENDING")
+  approvedById String?
+  approvedAt   DateTime?
+  payrollRunId String?
+  notes        String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  company    Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee   Employee    @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  shift      Shift?      @relation(fields: [shiftId], references: [id], onDelete: SetNull)
+  payrollRun PayrollRun? @relation(fields: [payrollRunId], references: [id], onDelete: SetNull)
+
+  @@index([companyId, date])
+  @@index([employeeId, date])
+  @@index([status])
+}
+
+model LeaveRequest {
+  id           String    @id @default(cuid())
+  companyId    String
+  employeeId   String
+  /// VACATION | SICK | PERSONAL | UNPAID
+  type         String
+  startDate    DateTime
+  endDate      DateTime
+  hours        Int
+  /// PENDING | APPROVED | DENIED | CANCELLED
+  status       String    @default("PENDING")
+  reason       String?
+  decisionNote String?
+  decidedById  String?
+  decidedOn    DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, status])
+  @@index([employeeId, startDate])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Procurement
+// ─────────────────────────────────────────────────────────────────────────────
+
+model VendorContract {
+  id               String    @id @default(cuid())
+  companyId        String
+  /// Human-facing contract ID, e.g. CT-001.
+  contractNumber   String?
+  /// Null for agreements with parties that are not vendors (e.g. the operating agreement).
+  vendorId         String?
+  counterparty     String?
+  title            String
+  /// SUPPLY | SERVICE | LEASE | UTILITY | INSURANCE | SOFTWARE | FINANCING | CORPORATE
+  type             String
+  /// Who is bound, as written in the agreement.
+  parties          String?
+  startDate        DateTime
+  endDate          DateTime?
+  renewalDate      DateTime?
+  /// Days of written notice required to cancel or not renew.
+  noticeDays       Int?
+  autoRenew        Boolean   @default(false)
+  annualValueCents Int?
+  totalValueCents  Int?
+  paymentTerms     String?
+  terms            String?
+  notes            String?
+  /// ACTIVE | MONTH_TO_MONTH | PENDING_RENEWAL | EXPIRED
+  status           String    @default("ACTIVE")
+  documentId       String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  company  Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  vendor   Vendor?           @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  document Document?         @relation(fields: [documentId], references: [id], onDelete: SetNull)
+  policies InsurancePolicy[]
+
+  @@index([vendorId])
+  @@index([endDate])
+}
+
+model VendorNote {
+  id         String   @id @default(cuid())
+  companyId  String
+  vendorId   String
+  date       DateTime
+  authorName String
+  body       String
+  createdAt  DateTime @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  vendor  Vendor  @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId, date])
+}
+
+/// A vendor's catalog item at the agreed price.
+model PurchaseItem {
+  id             String   @id @default(cuid())
+  companyId      String
+  vendorId       String
+  sku            String
+  name           String
+  unit           String
+  unitPriceCents Int
+  accountId      String
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  company       Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  vendor        Vendor                @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  account       LedgerAccount         @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  requestLines  PurchaseRequestLine[]
+  poLines       PurchaseOrderLine[]
+  inventoryItem InventoryItem?
+
+  @@unique([vendorId, sku])
+  @@index([companyId])
+}
+
+model PurchaseRequest {
+  id              String    @id @default(cuid())
+  companyId       String
+  requestNumber   String
+  requestedById   String
+  vendorId        String?
+  requestedOn     DateTime
+  neededBy        DateTime?
+  justification   String
+  /// SUBMITTED | APPROVED | REJECTED | CONVERTED
+  status          String    @default("SUBMITTED")
+  reviewNote      String?
+  reviewedOn      DateTime?
+  purchaseOrderId String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  company       Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  requestedBy   Employee              @relation(fields: [requestedById], references: [id], onDelete: Restrict)
+  vendor        Vendor?               @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  purchaseOrder PurchaseOrder?        @relation(fields: [purchaseOrderId], references: [id], onDelete: SetNull)
+  lines         PurchaseRequestLine[]
+
+  @@unique([companyId, requestNumber])
+  @@index([status])
+}
+
+model PurchaseRequestLine {
+  id           String  @id @default(cuid())
+  requestId    String
+  itemId       String?
+  description  String
+  quantity     Int
+  estUnitCents Int
+  position     Int     @default(0)
+
+  request PurchaseRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  item    PurchaseItem?   @relation(fields: [itemId], references: [id], onDelete: SetNull)
+
+  @@index([requestId])
+}
+
+model PurchaseOrder {
+  id              String    @id @default(cuid())
+  companyId       String
+  poNumber        String
+  vendorId        String
+  orderDate       DateTime
+  expectedDate    DateTime
+  /// DRAFT → SUBMITTED → APPROVED → ORDERED → PARTIALLY_RECEIVED → RECEIVED; CANCELLED
+  status          String    @default("DRAFT")
+  totalCents      Int       @default(0)
+  notes           String?
+  submittedAt     DateTime?
+  approvedAt      DateTime?
+  approvedById    String?
+  orderedAt       DateTime?
+  receivedAt      DateTime?
+  cancelledReason String?
+  reviewNote      String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  company  Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  vendor   Vendor              @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+  lines    PurchaseOrderLine[]
+  receipts GoodsReceipt[]
+  bills    VendorBill[]
+  requests PurchaseRequest[]
+
+  @@unique([companyId, poNumber])
+  @@index([vendorId])
+  @@index([status])
+  @@index([expectedDate])
+}
+
+model PurchaseOrderLine {
+  id             String  @id @default(cuid())
+  poId           String
+  itemId         String?
+  description    String
+  unit           String  @default("each")
+  accountId      String
+  quantity       Int
+  unitPriceCents Int
+  amountCents    Int
+  /// Cached sum of accepted quantities on goods receipts.
+  receivedQty    Int     @default(0)
+  position       Int     @default(0)
+
+  po           PurchaseOrder       @relation(fields: [poId], references: [id], onDelete: Cascade)
+  item         PurchaseItem?       @relation(fields: [itemId], references: [id], onDelete: SetNull)
+  account      LedgerAccount       @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  receiptLines GoodsReceiptLine[]
+  billLines    VendorBillLine[]
+  matchIssues  InvoiceMatchIssue[]
+
+  @@index([poId])
+}
+
+model GoodsReceipt {
+  id            String   @id @default(cuid())
+  companyId     String
+  receiptNumber String
+  poId          String
+  receivedOn    DateTime
+  receivedById  String?
+  notes         String?
+  createdAt     DateTime @default(now())
+
+  company    Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  po         PurchaseOrder      @relation(fields: [poId], references: [id], onDelete: Cascade)
+  receivedBy Employee?          @relation(fields: [receivedById], references: [id], onDelete: SetNull)
+  lines      GoodsReceiptLine[]
+
+  @@unique([companyId, receiptNumber])
+  @@index([poId])
+}
+
+model GoodsReceiptLine {
+  id               String  @id @default(cuid())
+  receiptId        String
+  poLineId         String
+  quantityReceived Int
+  quantityRejected Int     @default(0)
+  note             String?
+
+  receipt GoodsReceipt      @relation(fields: [receiptId], references: [id], onDelete: Cascade)
+  poLine  PurchaseOrderLine @relation(fields: [poLineId], references: [id], onDelete: Cascade)
+
+  @@index([poLineId])
+}
+
+model InvoiceMatchIssue {
+  id            String    @id @default(cuid())
+  billId        String
+  /// PRICE | QUANTITY | DUPLICATE | MISSING_PO
+  type          String
+  /// Stable identity across re-matches (type + line or counterpart), so a fixed issue is marked CORRECTED.
+  key           String    @default("")
+  poLineId      String?
+  expected      String?
+  actual        String?
+  varianceCents Int       @default(0)
+  message       String
+  /// OPEN | ACCEPTED | CORRECTED
+  resolution    String    @default("OPEN")
+  resolvedOn    DateTime?
+  note          String?
+  createdAt     DateTime  @default(now())
+
+  bill   VendorBill         @relation(fields: [billId], references: [id], onDelete: Cascade)
+  poLine PurchaseOrderLine? @relation(fields: [poLineId], references: [id], onDelete: SetNull)
+
+  @@index([billId])
+  @@index([type])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Inventory (perpetual, weighted-average cost)
+// ─────────────────────────────────────────────────────────────────────────────
+
+model StorageLocation {
+  id        String @id @default(cuid())
+  companyId String
+  code      String
+  name      String
+  /// DRY | REFRIGERATED | FROZEN | BAR | RETAIL | JANITORIAL
+  type      String
+  position  Int    @default(0)
+
+  company   Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  items     InventoryItem[]
+  movements InventoryMovement[]
+
+  @@unique([companyId, code])
+}
+
+model InventoryItem {
+  id                String   @id @default(cuid())
+  companyId         String
+  sku               String
+  name              String
+  /// COFFEE_TEA | DAIRY | FOOD | PACKAGING | BEVERAGE_SUPPLIES | CLEANING
+  category          String
+  /// Stock unit balances are kept in (lb, gallon, each…).
+  unit              String
+  vendorId          String?
+  purchaseItemId    String?  @unique
+  /// Stock units per purchase unit (5 lb bag → 5).
+  packSize          Int      @default(1)
+  reorderPoint      Int
+  parLevel          Int
+  defaultLocationId String
+  shelfLifeDays     Int?
+  /// ASSET (capitalized to 1200) | EXPENSED (quantity-only supplies)
+  valuation         String   @default("ASSET")
+  /// COGS account relieved on consumption (ASSET items).
+  cogsAccountId     String?
+  isActive          Boolean  @default(true)
+  notes             String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  company         Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  vendor          Vendor?             @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  purchaseItem    PurchaseItem?       @relation(fields: [purchaseItemId], references: [id], onDelete: SetNull)
+  defaultLocation StorageLocation     @relation(fields: [defaultLocationId], references: [id], onDelete: Restrict)
+  movements       InventoryMovement[]
+
+  @@unique([companyId, sku])
+  @@index([category])
+}
+
+model InventoryTransaction {
+  id             String   @id @default(cuid())
+  companyId      String
+  number         String
+  /// OPENING | RECEIPT | CONSUMPTION | ADJUSTMENT | DAMAGE | EXPIRED | TRANSFER | COST_ADJUSTMENT
+  type           String
+  date           DateTime
+  memo           String
+  createdByName  String?
+  journalEntryId String?
+  goodsReceiptId String?
+  billId         String?
+  createdAt      DateTime @default(now())
+
+  company   Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  movements InventoryMovement[]
+
+  @@unique([companyId, number])
+  @@index([companyId, date])
+  @@index([type])
+}
+
+model InventoryMovement {
+  id                 String    @id @default(cuid())
+  transactionId      String
+  itemId             String
+  locationId         String
+  date               DateTime
+  qtyDelta           Int
+  valueDeltaCents    Int
+  /// Unit cost used (cents per stock unit), informational.
+  unitCostCents      Float     @default(0)
+  expiresOn          DateTime?
+  expectedQty        Int?
+  countedQty         Int?
+  reason             String?
+  reviewedAt         DateTime?
+  reviewedNote       String?
+  goodsReceiptLineId String?
+  billLineId         String?
+  seq                Int       @default(0)
+
+  transaction InventoryTransaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  item        InventoryItem        @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  location    StorageLocation      @relation(fields: [locationId], references: [id], onDelete: Restrict)
+
+  @@index([itemId, date])
+  @@index([locationId])
+  @@index([transactionId])
+}
+
+model AssetDepreciation {
+  id             String @id @default(cuid())
+  assetId        String
+  /// YYYY-MM
+  month          String
+  amountCents    Int
+  journalEntryId String
+
+  asset Asset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@unique([assetId, month])
+  @@index([journalEntryId])
+}
+
+// ── Operations ──────────────────────────────────────────────────────────
+
+/// Standard operating procedure. Content lives in revisions; currentRevision is the approved, effective one.
+model Sop {
+  id                   String    @id @default(cuid())
+  companyId            String
+  docNumber            String
+  title                String
+  departmentId         String?
+  /// Document owner (Employee id).
+  ownerId              String
+  /// DRAFT | IN_REVIEW | APPROVED | ARCHIVED
+  status               String    @default("DRAFT")
+  currentRevisionId    String?
+  reviewIntervalMonths Int       @default(12)
+  nextReviewOn         DateTime?
+  archivedOn           DateTime?
+  documentId           String?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  company   Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  document  Document?           @relation(fields: [documentId], references: [id], onDelete: SetNull)
+  revisions SopRevision[]
+  templates ChecklistTemplate[]
+
+  @@unique([companyId, docNumber])
+  @@index([companyId, status])
+}
+
+model SopRevision {
+  id               String    @id @default(cuid())
+  sopId            String
+  revision         Int
+  purpose          String
+  scope            String
+  /// JSON [{ role, duty }]
+  responsibilities String
+  /// JSON string[]
+  materials        String
+  /// JSON [{ text, note? }]
+  steps            String
+  changeSummary    String
+  /// DRAFT | IN_REVIEW | APPROVED | SUPERSEDED | REJECTED
+  status           String    @default("DRAFT")
+  authorId         String
+  submittedOn      DateTime?
+  reviewedById     String?
+  reviewNote       String?
+  approvedById     String?
+  approvedOn       DateTime?
+  effectiveOn      DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  sop Sop @relation(fields: [sopId], references: [id], onDelete: Cascade)
+
+  @@unique([sopId, revision])
+}
+
+model ChecklistTemplate {
+  id        String  @id @default(cuid())
+  companyId String
+  key       String
+  name      String
+  /// OPENING | CLOSING | CLEANING | EQUIPMENT_INSPECTION
+  kind      String
+  /// DAILY | WEEKLY (weekly runs fall on Mondays)
+  frequency String  @default("DAILY")
+  sopId     String?
+  active    Boolean @default(true)
+  position  Int     @default(0)
+
+  company Company                 @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  sop     Sop?                    @relation(fields: [sopId], references: [id], onDelete: SetNull)
+  items   ChecklistTemplateItem[]
+  runs    ChecklistRun[]
+
+  @@unique([companyId, key])
+}
+
+model ChecklistTemplateItem {
+  id         String  @id @default(cuid())
+  templateId String
+  position   Int
+  label      String
+  required   Boolean @default(true)
+  /// CHECK | TEMPERATURE | NUMBER | TEXT
+  inputType  String  @default("CHECK")
+  minValue   Float?
+  maxValue   Float?
+  unit       String?
+  assetId    String?
+
+  template ChecklistTemplate  @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  asset    Asset?             @relation(fields: [assetId], references: [id], onDelete: SetNull)
+  results  ChecklistRunItem[]
+
+  @@index([templateId])
+}
+
+model ChecklistRun {
+  id            String    @id @default(cuid())
+  companyId     String
+  templateId    String
+  date          DateTime
+  assignedToId  String?
+  /// OPEN | COMPLETED | MISSED
+  status        String    @default("OPEN")
+  completedById String?
+  completedAt   DateTime?
+  notes         String?
+  createdAt     DateTime  @default(now())
+
+  company  Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  template ChecklistTemplate  @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  items    ChecklistRunItem[]
+
+  @@unique([templateId, date])
+  @@index([companyId, date])
+}
+
+model ChecklistRunItem {
+  id                String    @id @default(cuid())
+  runId             String
+  itemId            String
+  done              Boolean   @default(false)
+  value             Float?
+  note              String?
+  outOfRange        Boolean   @default(false)
+  completedById     String?
+  completedAt       DateTime?
+  maintenanceTaskId String?
+
+  run  ChecklistRun          @relation(fields: [runId], references: [id], onDelete: Cascade)
+  item ChecklistTemplateItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@unique([runId, itemId])
+}
+
+model OpsTask {
+  id             String    @id @default(cuid())
+  companyId      String
+  number         String
+  title          String
+  description    String?
+  assignedToId   String?
+  createdById    String?
+  dueDate        DateTime
+  /// LOW | MEDIUM | HIGH
+  priority       String    @default("MEDIUM")
+  /// OPEN | IN_PROGRESS | DONE | CANCELLED
+  status         String    @default("OPEN")
+  startedAt      DateTime?
+  completedById  String?
+  completedAt    DateTime?
+  completionNote String?
+  /// MANUAL | INCIDENT | CHECKLIST | SOP_REVIEW | MAINTENANCE
+  source         String    @default("MANUAL")
+  sourceId       String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, number])
+  @@index([companyId, status])
+  @@index([assignedToId])
+}
+
+/// Manager's notes for a business day; the figures in the report are computed.
+model DailyReport {
+  id          String    @id @default(cuid())
+  companyId   String
+  date        DateTime
+  managerId   String
+  notes       String?
+  issues      String?
+  submittedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, date])
+}
+
+model Incident {
+  id                String    @id @default(cuid())
+  companyId         String
+  number            String
+  occurredAt        DateTime
+  reportedOn        DateTime
+  /// INJURY | FOOD_SAFETY | CUSTOMER | PROPERTY_DAMAGE | EQUIPMENT | SECURITY | CASH_HANDLING | OTHER
+  category          String
+  /// LOW | MEDIUM | HIGH | CRITICAL
+  severity          String
+  title             String
+  location          String?
+  description       String
+  immediateAction   String?
+  rootCause         String?
+  correctiveAction  String?
+  followUpRequired  String?
+  followUpDue       DateTime?
+  followUpTaskId    String?
+  /// OPEN | INVESTIGATING | ACTION_REQUIRED | CLOSED
+  status            String    @default("OPEN")
+  reportedById      String
+  closedById        String?
+  closedOn          DateTime?
+  assetId           String?
+  maintenanceTaskId String?
+  insuranceNotified Boolean   @default(false)
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  company Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  asset   Asset?           @relation(fields: [assetId], references: [id], onDelete: SetNull)
+  people  IncidentPerson[]
+
+  @@unique([companyId, number])
+  @@index([companyId, status])
+}
+
+model IncidentPerson {
+  id         String  @id @default(cuid())
+  incidentId String
+  employeeId String?
+  name       String?
+  /// EMPLOYEE | CUSTOMER | VENDOR | WITNESS
+  role       String
+  injured    Boolean @default(false)
+  notes      String?
+
+  incident Incident @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+
+  @@index([incidentId])
+  @@index([employeeId])
+}
+
+// ── Legal & compliance ──────────────────────────────────────────────────
+
+/// Corporate, permit, license, employer and tax records. Fictional examples.
+model LegalRecord {
+  id              String    @id @default(cuid())
+  companyId       String
+  /// CORPORATE | PERMIT | LICENSE | EMPLOYER | TAX
+  kind            String
+  type            String
+  title           String
+  issuer          String
+  referenceNumber String?
+  holder          String?
+  employeeId      String?
+  issuedOn        DateTime?
+  effectiveOn     DateTime?
+  expiresOn       DateTime?
+  /// ANNUAL | BIENNIAL | FIVE_YEARS | NONE
+  renewalCadence  String?
+  renewalLeadDays Int       @default(60)
+  /// ACTIVE | PENDING | EXPIRED | SUPERSEDED
+  status          String    @default("ACTIVE")
+  /// JSON [{ label, value }]
+  details         String    @default("[]")
+  summary         String?
+  documentId      String?
+  renewedFromId   String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  company     Company                @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  document    Document?              @relation(fields: [documentId], references: [id], onDelete: SetNull)
+  inspections RegulatoryInspection[]
+
+  @@index([companyId, kind])
+  @@index([expiresOn])
+}
+
+model RegulatoryInspection {
+  id            String    @id @default(cuid())
+  companyId     String
+  number        String
+  date          DateTime
+  authority     String
+  /// ROUTINE | PRE_OPENING | FOLLOW_UP | FIRE | COMPLAINT
+  type          String
+  inspector     String?
+  score         Int?
+  /// PASS | PASS_WITH_VIOLATIONS | FAIL
+  result        String
+  /// JSON [{ code, description, severity, corrected, correctedOn? }]
+  violations    String    @default("[]")
+  notes         String?
+  followUpDue   DateTime?
+  nextExpected  DateTime?
+  documentId    String?
+  legalRecordId String?
+  createdAt     DateTime  @default(now())
+
+  company     Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  document    Document?    @relation(fields: [documentId], references: [id], onDelete: SetNull)
+  legalRecord LegalRecord? @relation(fields: [legalRecordId], references: [id], onDelete: SetNull)
+
+  @@unique([companyId, number])
+}
+
+model InsurancePolicy {
+  id              String   @id @default(cuid())
+  companyId       String
+  policyNumber    String
+  carrierVendorId String?
+  contractId      String?
+  /// BOP | GENERAL_LIABILITY | PROPERTY | WORKERS_COMP | UMBRELLA | CYBER
+  type            String
+  title           String
+  effectiveOn     DateTime
+  expiresOn       DateTime
+  premiumCents    Int
+  deductibleCents Int      @default(0)
+  /// JSON [{ label, limitCents, note? }]
+  coverages       String   @default("[]")
+  /// ACTIVE | PENDING_RENEWAL | RENEWED | EXPIRED
+  status          String   @default("ACTIVE")
+  renewedFromId   String?
+  notes           String?
+  documentId      String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  company  Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  carrier  Vendor?         @relation(fields: [carrierVendorId], references: [id], onDelete: SetNull)
+  contract VendorContract? @relation(fields: [contractId], references: [id], onDelete: SetNull)
+  document Document?       @relation(fields: [documentId], references: [id], onDelete: SetNull)
+
+  @@index([companyId, status])
+  @@index([expiresOn])
 }

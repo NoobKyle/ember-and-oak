@@ -7,7 +7,7 @@ export const searchQuerySchema = z.object({
 });
 export type SearchQuery = z.infer<typeof searchQuerySchema>;
 
-export const SEARCH_GROUPS = ['employees', 'vendors', 'assets', 'bills', 'invoices', 'compliance', 'documents'] as const;
+export const SEARCH_GROUPS = ['employees', 'vendors', 'assets', 'inventory', 'orders', 'bills', 'invoices', 'compliance', 'documents', 'sops', 'incidents', 'contracts', 'legal'] as const;
 export type SearchGroup = (typeof SEARCH_GROUPS)[number];
 
 export interface SearchHit {

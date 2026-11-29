@@ -1,6 +1,7 @@
 import type { AssetCategory, AssetCondition, AssetStatus } from '@ember/shared';
 import type { AccountCode } from './chartOfAccounts';
 import type { IsoDay } from './dates';
+import { straightLineThrough, type DepreciableAsset } from '../../services/assets/depreciationMath';
 
 export interface AssetSeed {
   assetTag: string;
@@ -106,7 +107,7 @@ export const assetSeeds: AssetSeed[] = [
     notes: 'Door gasket worn; runs warm on hot afternoons.',
   },
   {
-    assetTag: 'RF-004', name: 'Reach-in freezer, 1-door', category: 'REFRIGERATION', make: 'Polarline',
+    assetTag: 'RF-004', name: 'Reach-in freezer, 1-door', category: 'FREEZER', make: 'Polarline',
     model: 'F1-23', location: 'Back of house', purchaseDate: '2025-05-16', costCents: 3_050_00,
     usefulLifeMonths: 84, condition: 'GOOD', account: '1500', vendor: 'restaurantSupply', lot: 'refrigeration',
   },
@@ -153,7 +154,7 @@ export const assetSeeds: AssetSeed[] = [
   {
     assetTag: 'IT-001', name: 'POS terminals (2) with card readers and printers', category: 'POS',
     make: 'Brightpay', model: 'Counter Duo', location: 'Front counter', purchaseDate: '2025-05-23',
-    costCents: 2_350_00, usefulLifeMonths: 36, condition: 'GOOD', account: '1520', lot: 'tech',
+    costCents: 2_350_00, usefulLifeMonths: 36, condition: 'GOOD', warrantyMonths: 19, account: '1520', lot: 'tech',
   },
   {
     assetTag: 'IT-002', name: 'Office laptop', category: 'COMPUTER', make: 'Northbook', model: 'Air 14',
@@ -188,6 +189,12 @@ export const assetSeeds: AssetSeed[] = [
   },
 ];
 
-export function monthlyDepreciation(asset: AssetSeed): number {
-  return Math.floor((asset.costCents - (asset.salvageCents ?? 0)) / asset.usefulLifeMonths);
+/** The depreciation model shared by the seed and the app (straight-line from the in-service month). */
+export const depreciable = (a: AssetSeed): DepreciableAsset => ({
+  costCents: a.costCents, salvageCents: a.salvageCents ?? 0, usefulLifeMonths: a.usefulLifeMonths, startMonth: IN_SERVICE_DATE.slice(0, 7),
+});
+
+/** Per-asset depreciation for every month through `throughMonth`, keyed by asset tag. */
+export function depreciationHistory(throughMonth: string): Map<string, Array<{ month: string; amountCents: number }>> {
+  return new Map(assetSeeds.filter((a) => a.status !== 'DISPOSED').map((a) => [a.assetTag, straightLineThrough(depreciable(a), throughMonth)]));
 }

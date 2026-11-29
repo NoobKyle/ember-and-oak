@@ -1,11 +1,15 @@
-import { createBrowserRouter, type RouteObject } from 'react-router';
+import { createBrowserRouter, Navigate, useParams, type RouteObject } from 'react-router';
 import { FinanceLayout } from '@/features/finance/FinanceLayout';
+import { HrLayout } from '@/features/hr/HrLayout';
+import { InventoryLayout } from '@/features/inventory/InventoryLayout';
+import { LegalLayout } from '@/features/legal/LegalLayout';
+import { OperationsLayout } from '@/features/operations/OperationsLayout';
+import { ProcurementLayout } from '@/features/procurement/ProcurementLayout';
 import { AppLayout } from '@/layouts/AppLayout';
 import { ReportsLandingPage } from '@/pages/ReportsLandingPage';
 import { DashboardPage } from '@/pages/DashboardPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 import { RecordPage } from '@/pages/RecordPage';
-import { SectionPage } from '@/pages/SectionPage';
 import { SettingsPage } from '@/pages/SettingsPage';
 import { SystemStatusPage } from '@/pages/SystemStatusPage';
 import type { RecordType } from '@/types';
@@ -37,7 +41,60 @@ const fin = {
   periods: () => import('@/features/finance/pages/PeriodsPage'),
 };
 
-const section = (path: string, key: string): RouteObject => ({ path, element: <SectionPage key={key} sectionKey={key} /> });
+const hr = {
+  overview: () => import('@/features/hr/pages/HrOverviewPage'),
+  directory: () => import('@/features/hr/pages/DirectoryPage'),
+  create: () => import('@/features/hr/pages/NewEmployeePage'),
+  profile: () => import('@/features/hr/pages/EmployeeProfilePage'),
+  onboarding: () => import('@/features/hr/pages/OnboardingPage'),
+  payroll: () => import('@/features/hr/pages/PayrollPages'),
+  schedule: () => import('@/features/hr/pages/SchedulePage'),
+  timesheets: () => import('@/features/hr/pages/TimesheetsPage'),
+  docs: () => import('@/features/hr/pages/TimeOffAndDocuments'),
+};
+
+const proc = {
+  overview: () => import('@/features/procurement/pages/ProcurementOverviewPage'),
+  vendors: () => import('@/features/procurement/pages/VendorsPage'),
+  vendor: () => import('@/features/procurement/pages/VendorProfilePage'),
+  requests: () => import('@/features/procurement/pages/RequestsPage'),
+  orders: () => import('@/features/procurement/pages/OrderPages'),
+  invoices: () => import('@/features/procurement/pages/InvoicePages'),
+  money: () => import('@/features/procurement/pages/PaymentsPerformance'),
+};
+
+const inv = {
+  overview: () => import('@/features/inventory/pages/InventoryOverviewPage'),
+  stock: () => import('@/features/inventory/pages/StockPages'),
+  alerts: () => import('@/features/inventory/pages/AlertsPage'),
+  valuation: () => import('@/features/inventory/pages/ValuationPage'),
+  assets: () => import('@/features/inventory/pages/AssetPages'),
+};
+
+const ops = {
+  overview: () => import('@/features/operations/pages/OperationsOverviewPage'),
+  checklists: () => import('@/features/operations/pages/ChecklistPages'),
+  tasks: () => import('@/features/operations/pages/TasksPage'),
+  maintenance: () => import('@/features/operations/pages/MaintenancePages'),
+  incidents: () => import('@/features/operations/pages/IncidentPages'),
+  sops: () => import('@/features/operations/pages/SopPages'),
+  daily: () => import('@/features/operations/pages/DailyReportPage'),
+};
+
+const legal = {
+  overview: () => import('@/features/legal/pages/LegalOverviewPage'),
+  calendar: () => import('@/features/legal/pages/CalendarPages'),
+  records: () => import('@/features/legal/pages/RecordPages'),
+  contracts: () => import('@/features/legal/pages/ContractPages'),
+};
+
+const docs = () => import('@/features/documents/pages/DocumentPages');
+
+/** Maintenance moved from Inventory to Operations in chunk 8; old links keep working. */
+function LegacyMaintenanceRedirect() {
+  const { id } = useParams();
+  return <Navigate replace to={id ? `/operations/maintenance/${id}` : '/operations/maintenance'} />;
+}
 
 export const router = createBrowserRouter([
   {
@@ -70,23 +127,105 @@ export const router = createBrowserRouter([
         ],
       },
 
-      section('employees', 'employees'),
-      record('employees/:id', 'employee', 'employees', 'Directory'),
+      {
+        path: 'employees',
+        element: <HrLayout />,
+        children: [
+          { index: true, ...page(hr.overview, 'HrOverviewPage') },
+          { path: 'directory', ...page(hr.directory, 'DirectoryPage') },
+          { path: 'new', ...page(hr.create, 'NewEmployeePage') },
+          { path: 'payroll', ...page(hr.payroll, 'PayrollRunsPage') },
+          { path: 'payroll/:id', ...page(hr.payroll, 'PayrollRunPage') },
+          { path: 'schedule', ...page(hr.schedule, 'SchedulePage') },
+          { path: 'timesheets', ...page(hr.timesheets, 'TimesheetsPage') },
+          { path: 'time-off', ...page(hr.docs, 'TimeOffPage') },
+          { path: 'documents', ...page(hr.docs, 'HrDocumentsPage') },
+          { path: 'documents/:id', ...page(hr.docs, 'HrDocumentPage') },
+          { path: ':id', ...page(hr.profile, 'EmployeeProfilePage') },
+          { path: ':id/onboarding', ...page(hr.onboarding, 'OnboardingPage') },
+        ],
+      },
 
-      section('vendors', 'vendors'),
-      record('vendors/:id', 'vendor', 'vendors', 'Vendor directory'),
+      {
+        path: 'vendors',
+        element: <ProcurementLayout />,
+        children: [
+          { index: true, ...page(proc.overview, 'ProcurementOverviewPage') },
+          { path: 'directory', ...page(proc.vendors, 'VendorsPage') },
+          { path: 'requests', ...page(proc.requests, 'RequestsPage') },
+          { path: 'orders', ...page(proc.orders, 'OrdersPage') },
+          { path: 'orders/new', ...page(proc.orders, 'OrderEditorPage') },
+          { path: 'orders/:id', ...page(proc.orders, 'OrderPage') },
+          { path: 'orders/:id/edit', ...page(proc.orders, 'OrderEditorPage') },
+          { path: 'receiving', ...page(proc.orders, 'ReceivingPage') },
+          { path: 'invoices', ...page(proc.invoices, 'InvoicesPage') },
+          { path: 'invoices/new', ...page(proc.invoices, 'InvoiceEditorPage') },
+          { path: 'invoices/:id', ...page(proc.invoices, 'InvoicePage') },
+          { path: 'invoices/:id/edit', ...page(proc.invoices, 'InvoiceEditorPage') },
+          { path: 'payments', ...page(proc.money, 'VendorPaymentsPage') },
+          { path: 'performance', ...page(proc.money, 'VendorPerformancePage') },
+          { path: ':id', ...page(proc.vendor, 'VendorProfilePage') },
+        ],
+      },
 
-      section('inventory', 'inventory'),
-      record('inventory/assets/:id', 'asset', 'inventory', 'Assets'),
-      record('inventory/maintenance/:id', 'maintenance', 'inventory', 'Maintenance'),
+      {
+        path: 'inventory',
+        element: <InventoryLayout />,
+        children: [
+          { index: true, ...page(inv.overview, 'InventoryOverviewPage') },
+          { path: 'items', ...page(inv.stock, 'StockPage') },
+          { path: 'items/:id', ...page(inv.stock, 'ItemPage') },
+          { path: 'transactions', ...page(inv.stock, 'TransactionsPage') },
+          { path: 'alerts', ...page(inv.alerts, 'AlertsPage') },
+          { path: 'valuation', ...page(inv.valuation, 'ValuationPage') },
+          { path: 'assets', ...page(inv.assets, 'AssetsPage') },
+          { path: 'assets/:id', ...page(inv.assets, 'AssetPage') },
+          { path: 'depreciation', ...page(inv.assets, 'DepreciationPage') },
+          { path: 'maintenance', element: <LegacyMaintenanceRedirect /> },
+          { path: 'maintenance/:id', element: <LegacyMaintenanceRedirect /> },
+        ],
+      },
 
-      section('operations', 'operations'),
+      {
+        path: 'operations',
+        element: <OperationsLayout />,
+        children: [
+          { index: true, ...page(ops.overview, 'OperationsOverviewPage') },
+          { path: 'checklists', ...page(ops.checklists, 'ChecklistsPage') },
+          { path: 'checklists/:id', ...page(ops.checklists, 'ChecklistRunPage') },
+          { path: 'tasks', ...page(ops.tasks, 'TasksPage') },
+          { path: 'maintenance', ...page(ops.maintenance, 'MaintenancePage') },
+          { path: 'maintenance/:id', ...page(ops.maintenance, 'MaintenanceRecordPage') },
+          { path: 'incidents', ...page(ops.incidents, 'IncidentsPage') },
+          { path: 'incidents/:id', ...page(ops.incidents, 'IncidentPage') },
+          { path: 'sops', ...page(ops.sops, 'SopsPage') },
+          { path: 'sops/:id', ...page(ops.sops, 'SopPage') },
+          { path: 'daily-report', ...page(ops.daily, 'DailyReportPage') },
+          { path: 'daily-report/:date', ...page(ops.daily, 'DailyReportPage') },
+        ],
+      },
 
-      section('legal', 'legal'),
-      record('legal/compliance/:id', 'compliance', 'legal', 'Compliance calendar'),
+      {
+        path: 'legal',
+        element: <LegalLayout />,
+        children: [
+          { index: true, ...page(legal.overview, 'LegalOverviewPage') },
+          { path: 'calendar', ...page(legal.calendar, 'CalendarPage') },
+          { path: 'compliance/:id', ...page(legal.calendar, 'FilingPage') },
+          { path: 'corporate', ...page(legal.records, 'CorporateRecordsPage') },
+          { path: 'regulatory', ...page(legal.records, 'RegulatoryRecordsPage') },
+          { path: 'records/:id', ...page(legal.records, 'RecordPage') },
+          { path: 'inspections', ...page(legal.records, 'InspectionsPage') },
+          { path: 'inspections/:id', ...page(legal.records, 'InspectionPage') },
+          { path: 'contracts', ...page(legal.contracts, 'ContractsPage') },
+          { path: 'contracts/:id', ...page(legal.contracts, 'ContractPage') },
+          { path: 'insurance', ...page(legal.contracts, 'InsurancePage') },
+          { path: 'insurance/:id', ...page(legal.contracts, 'PolicyPage') },
+        ],
+      },
 
-      section('documents', 'documents'),
-      record('documents/:id', 'document', 'documents', 'Library'),
+      { path: 'documents', ...page(docs, 'DocumentsPage') },
+      { path: 'documents/:id', ...page(docs, 'DocumentPage') },
 
       { path: 'reports', element: <ReportsLandingPage /> },
 

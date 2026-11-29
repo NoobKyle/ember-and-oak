@@ -62,7 +62,7 @@ export function BalanceBar({ debits, credits }: { debits: number; credits: numbe
   );
 }
 
-export function SummaryStat({ label, children, tone }: { label: string; children: ReactNode; tone?: 'critical' | 'good' }) {
+export function SummaryStat({ label, children, tone }: { label: ReactNode; children: ReactNode; tone?: 'critical' | 'good' }) {
   return (
     <div className="min-w-0">
       <dt className="text-xs text-ink-muted">{label}</dt>

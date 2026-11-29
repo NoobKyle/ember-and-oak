@@ -18,6 +18,8 @@ export const FIRST_PAY_PERIOD_START: IsoDay = '2025-05-12';
 export interface PayrollItemRecord {
   employeeNumber: string;
   hoursWorked: number;
+  regularMinutes: number;
+  overtimeMinutes: number;
   rateCents: number;
   grossCents: number;
   employeeFicaCents: number;
@@ -38,6 +40,7 @@ export interface PayrollRunRecord {
   netCents: number;
   employerTaxesCents: number;
   entryId: string;
+  paymentEntryId: string | null;
   items: PayrollItemRecord[];
 }
 
@@ -91,6 +94,8 @@ export function simulatePayroll(ledger: LedgerBuilder, rng: Random): PayrollRunR
       items.push({
         employeeNumber: emp.employeeNumber,
         hoursWorked: hours,
+        regularMinutes: Math.round(hours * 60),
+        overtimeMinutes: 0,
         rateCents: emp.payType === 'SALARY' ? round(rate / 26) : rate,
         grossCents: gross,
         employeeFicaCents: employeeFica,
@@ -123,8 +128,9 @@ export function simulatePayroll(ledger: LedgerBuilder, rng: Random): PayrollRunR
     });
 
     const paid = payDate <= AS_OF;
+    let paymentEntryId: string | null = null;
     if (paid) {
-      ledger.post({
+      paymentEntryId = ledger.post({
         date: payDate, source: 'PAYROLL', reference: `PR-${start}`,
         memo: `Payroll direct deposit – period ending ${end}`,
         lines: [
@@ -137,7 +143,7 @@ export function simulatePayroll(ledger: LedgerBuilder, rng: Random): PayrollRunR
     runs.push({
       periodStart: start, periodEnd: end, payDate, status: paid ? 'PAID' : 'APPROVED',
       grossCents: gross, employeeTaxesCents: sum((i) => i.employeeFicaCents + i.federalWithholdingCents),
-      netCents: net, employerTaxesCents: employerTaxes, entryId, items,
+      netCents: net, employerTaxesCents: employerTaxes, entryId, paymentEntryId, items,
     });
   }
 

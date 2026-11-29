@@ -23,7 +23,8 @@ describe('business history seed', () => {
     expect(countsAfter).toEqual(countsBefore);
     expect(second.balances).toEqual(first.balances);
     expect(await prisma.company.count()).toBe(1);
-    expect(await prisma.employee.count()).toBe(8);
+    expect(await prisma.employee.count({ where: { status: 'ACTIVE' } })).toBe(8);
+    expect(await prisma.employee.count()).toBe(9); // + the seasonal hire in onboarding
   });
 
   it('simulation is deterministic', () => {

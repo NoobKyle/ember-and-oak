@@ -1,6 +1,7 @@
 import type { PrismaClient } from '@prisma/client';
 import { balanceSheet, cashFlowStatement, trialBalance } from '../services/accounting/statements';
 import { reconciliationSummary } from '../services/accounting/banking';
+import { reconciliation as inventoryReconciliation } from '../services/inventory/stock';
 import { AS_OF, DAIRY_PRICE_INCREASE_DATE } from './seeds/constants';
 import { addDays, endOfMonth, monthKey, monthsBetween, toDate } from './seeds/dates';
 
@@ -110,7 +111,8 @@ export async function verifyDatabase(prisma: PrismaClient): Promise<Verification
   check('Inventory never negative', minInv >= 0, `ending inventory ${usd(inv)}`);
 
   // ── 4. Sub-ledgers tie to the general ledger ──────────────────────────
-  const bills = await prisma.vendorBill.findMany({ include: { vendor: true } });
+  // Drafts (invoices awaiting review or matching) have not posted to the ledger yet.
+  const bills = await prisma.vendorBill.findMany({ where: { status: { notIn: ['DRAFT', 'VOID'] } }, include: { vendor: true } });
   const unpaid = bills.filter((b) => b.status !== 'PAID').reduce((s, b) => s + b.amountCents - b.paidCents, 0);
   check('AP ledger = unpaid vendor bills', -bal('2000') === unpaid, `GL ${usd(-bal('2000'))} vs bills ${usd(unpaid)}`);
 
@@ -252,8 +254,109 @@ export async function verifyDatabase(prisma: PrismaClient): Promise<Verification
   check('Completed bank reconciliations are exact', recs.length > 0 && completedOk,
     recSummaries.map((r) => `${r.statementDate} ${r.status.toLowerCase()} diff ${usd(r.differenceCents)} (${r.unrecordedBankItems.length} unrecorded)`).join('; '));
 
+  // ── 8. HR module integrity ────────────────────────────────────────────
+  const paidRunsWithTime = await prisma.payrollRun.findMany({ where: { timeEntries: { some: {} } }, include: { items: { include: { employee: true } }, timeEntries: true } });
+  const timeMismatches = paidRunsWithTime.flatMap((r) => r.items.filter((i) => i.employee.payType === 'HOURLY').filter((i) => {
+    const minutes = r.timeEntries.filter((t) => t.employeeId === i.employeeId).reduce((s, t) => s + t.clockOut - t.clockIn - t.breakMinutes, 0);
+    return minutes !== i.regularMinutes + i.overtimeMinutes;
+  }));
+  check('Timesheets tie to paid payroll hours', paidRunsWithTime.length > 0 && timeMismatches.length === 0,
+    `${paidRunsWithTime.length} run(s) with timesheets, ${timeMismatches.length} employee mismatches`);
+
+  const paidRuns = await prisma.payrollRun.findMany({ where: { status: 'PAID' }, include: { paymentEntry: { include: { lines: true } } } });
+  const badPayments = paidRuns.filter((r) => !r.paymentEntry || r.paymentEntry.lines.reduce((s, l) => s + l.creditCents, 0) !== r.netCents);
+  check('Paid payroll runs link their net-pay entry', badPayments.length === 0, `${paidRuns.length} paid runs, ${badPayments.length} without a matching payment entry`);
+
+  const [onboarding, withManager] = await Promise.all([
+    prisma.employee.count({ where: { status: 'ONBOARDING' } }),
+    prisma.employee.count({ where: { managerId: { not: null } } }),
+  ]);
+  check('HR records populated', onboarding === 1 && withManager >= 7, `${onboarding} onboarding hire, ${withManager} employees with an assigned manager`);
+
+  // 9. Procurement: receipts, PO-linked invoices and match results are consistent.
+  const poLines = await prisma.purchaseOrderLine.findMany({ include: { receiptLines: true, po: true } });
+  const badReceipts = poLines.filter((l) => l.receivedQty !== l.receiptLines.reduce((s, r) => s + r.quantityReceived, 0) || l.receivedQty > l.quantity);
+  const badPoStatus = poLines.filter((l) => l.po.status === 'RECEIVED' && l.receivedQty !== l.quantity);
+  check('Goods receipts tie to PO received quantities', badReceipts.length === 0 && badPoStatus.length === 0,
+    `${poLines.length} PO lines, ${badReceipts.length} mismatched, ${badPoStatus.length} on received POs short`);
+  const poBills = await prisma.vendorBill.findMany({ where: { purchaseOrderId: { not: null } }, include: { lines: { include: { poLine: true } }, matchIssues: true } });
+  const badLinks = poBills.filter((b) => b.lines.some((l) => l.poLine && l.poLine.poId !== b.purchaseOrderId) || b.lines.reduce((s, l) => s + l.amountCents, 0) !== b.amountCents);
+  const badMatch = poBills.filter((b) => (b.matchStatus === 'MATCHED') !== (b.matchIssues.every((i) => i.resolution === 'CORRECTED')) && b.matchStatus !== 'OVERRIDDEN' && b.matchStatus !== 'EXCEPTION');
+  const approvedExceptions = await prisma.vendorBill.count({ where: { matchStatus: 'EXCEPTION', status: { not: 'DRAFT' } } });
+  check('PO invoices tie to their PO lines', poBills.length > 0 && badLinks.length === 0 && badMatch.length === 0,
+    `${poBills.length} invoices on POs, ${badLinks.length} with foreign or mismatched lines, ${badMatch.length} with inconsistent match status`);
+  check('No mismatched invoice was approved', approvedExceptions === 0, `${approvedExceptions} approved invoices with open exceptions`);
+  const issueTypes = new Set((await prisma.invoiceMatchIssue.findMany({ where: { resolution: 'OPEN' }, select: { type: true } })).map((i) => i.type));
+  check('Seeded match exceptions cover every check', ['PRICE', 'QUANTITY', 'DUPLICATE', 'MISSING_PO'].every((t) => issueTypes.has(t)), [...issueTypes].join(', '));
+
   const activeLoans = loans.filter((l) => l.status === 'ACTIVE');
   check('Financing obligations outstanding', activeLoans.length >= 1, activeLoans.map((l) => `${l.lender} ${usd(-bal(l.type === 'SBA_7A' ? '2500' : '2510'))}`).join('; '));
+
+  // ── Inventory & fixed assets ──────────────────────────────────────────
+  const recon = await inventoryReconciliation(prisma, companyId);
+  check('Inventory subledger ties to GL 1200', recon.ties,
+    `GL ${usd(recon.glCents)} = stock ${usd(recon.subledgerCents)} − received not invoiced ${usd(recon.receivedNotInvoicedCents)} + invoiced not stocked ${usd(recon.invoicedNotStockedCents)}`);
+  const stockMoves = await prisma.inventoryMovement.findMany({
+    include: { item: true, transaction: true }, orderBy: [{ date: 'asc' }, { transaction: { createdAt: 'asc' } }, { seq: 'asc' }],
+  });
+  const replayState = new Map<string, { qty: number; value: number }>();
+  const locQty = new Map<string, number>();
+  let negative = 0;
+  let averageBreaks = 0;
+  for (const m of stockMoves) {
+    const st = replayState.get(m.itemId) ?? { qty: 0, value: 0 };
+    if (m.qtyDelta < 0 && m.item.valuation === 'ASSET' && m.transaction.type !== 'TRANSFER') {
+      // Outbound value must be the weighted average of what was on hand (to the cent, last unit takes the rest).
+      const out = -m.qtyDelta;
+      const expected = out === st.qty ? st.value : Math.round((out * st.value) / st.qty);
+      if (Math.abs(-m.valueDeltaCents - expected) > 1) averageBreaks++;
+    }
+    st.qty += m.qtyDelta;
+    st.value += m.valueDeltaCents;
+    replayState.set(m.itemId, st);
+    const key = `${m.itemId}:${m.locationId}`;
+    locQty.set(key, (locQty.get(key) ?? 0) + m.qtyDelta);
+    if (st.qty < 0 || (locQty.get(key) ?? 0) < 0) negative++;
+  }
+  check('Stock never goes negative (item or location)', negative === 0, `${stockMoves.length} movements replayed; ${negative} negative balances`);
+  check('Issues are valued at weighted average', averageBreaks === 0, `${averageBreaks} movements off the running average`);
+  const emptyWithValue = [...replayState.values()].filter((v) => v.qty === 0 && v.value !== 0).length;
+  check('No value left on empty shelves', emptyWithValue === 0, `${emptyWithValue} items with zero units but non-zero value`);
+  const depRows = await prisma.assetDepreciation.groupBy({ by: ['journalEntryId'], _sum: { amountCents: true } });
+  const depEntries = await prisma.journalEntry.findMany({ where: { source: 'DEPRECIATION', status: 'POSTED' }, include: { lines: true } });
+  const depMismatch = depEntries.filter((e) => {
+    const amount = e.lines.reduce((s, l) => s + l.debitCents, 0);
+    return (depRows.find((r) => r.journalEntryId === e.id)?._sum.amountCents ?? -1) !== amount;
+  });
+  check('Depreciation entries equal their per-asset detail', depMismatch.length === 0 && depEntries.length > 0, `${depEntries.length} monthly entries; ${depMismatch.length} mismatched`);
+  const accumulatedGl = -bal('1590');
+  const accumulatedRows = depRows.reduce((s, r) => s + (r._sum.amountCents ?? 0), 0);
+  check('Accumulated depreciation ties to the asset register', accumulatedGl === accumulatedRows, `GL 1590 ${usd(accumulatedGl)} vs register ${usd(accumulatedRows)}`);
+  const maintenanceBills = await prisma.maintenanceTask.findMany({ where: { billId: { not: null } } });
+  const billsById = new Map((await prisma.vendorBill.findMany({ where: { id: { in: maintenanceBills.map((t) => t.billId!) } } })).map((b) => [b.id, b]));
+  const maintenanceOff = maintenanceBills.filter((t) => billsById.get(t.billId!)?.amountCents !== t.costCents);
+  check('Maintenance costs tie to their vendor bills', maintenanceOff.length === 0 && maintenanceBills.length > 0, `${maintenanceBills.length} linked repairs; ${maintenanceOff.length} differ`);
+
+  // ── 8. Operations & compliance ────────────────────────────────────────
+  const sopRows = await prisma.sop.findMany({ include: { revisions: true } });
+  const sopBad = sopRows.filter((s) => {
+    const approved = s.revisions.filter((r) => r.status === 'APPROVED');
+    const pending = s.revisions.filter((r) => ['DRAFT', 'IN_REVIEW', 'REJECTED'].includes(r.status));
+    if (pending.length > 1) return true;
+    if (s.status === 'APPROVED' || (s.status === 'IN_REVIEW' && s.currentRevisionId)) return approved.length !== 1 || approved[0]!.id !== s.currentRevisionId;
+    return approved.length > 1;
+  });
+  check('Each SOP has one effective revision', sopBad.length === 0 && sopRows.length >= 10, `${sopRows.length} SOPs; ${sopBad.length} inconsistent`);
+  const unsigned = await prisma.checklistRunItem.count({ where: { done: true, OR: [{ completedById: null }, { completedAt: null }] } });
+  const runsUnsigned = await prisma.checklistRun.count({ where: { status: 'COMPLETED', OR: [{ completedById: null }, { completedAt: null }] } });
+  check('Completed checklist work records who and when', unsigned === 0 && runsUnsigned === 0, `${unsigned} items and ${runsUnsigned} runs missing a completer`);
+  const closedNoAction = await prisma.incident.count({ where: { status: 'CLOSED', OR: [{ correctiveAction: null }, { closedById: null }] } });
+  check('Closed incidents have a corrective action', closedNoAction === 0, `${closedNoAction} closed without one`);
+  const validStatuses = ['OPEN', 'ASSIGNED', 'IN_PROGRESS', 'WAITING_PARTS', 'RESOLVED', 'CLOSED', 'CANCELLED'];
+  const badMaint = await prisma.maintenanceTask.count({ where: { OR: [{ status: { notIn: validStatuses } }, { requestNumber: null }] } });
+  check('Maintenance requests use the workflow statuses', badMaint === 0, `${badMaint} with a legacy status or no request number`);
+  const reminderKeys = await prisma.notification.groupBy({ by: ['userId', 'key'], where: { key: { not: null } }, _count: true });
+  check('Generated reminders are unique', reminderKeys.every((k) => k._count === 1) && reminderKeys.length > 0, `${reminderKeys.length} reminder notifications`);
 
   // ── Summary ───────────────────────────────────────────────────────────
   const monthly = buildMonthly(entries, accountById, cashSeries);

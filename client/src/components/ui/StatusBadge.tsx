@@ -12,10 +12,11 @@ const STATUS_TONES: Record<string, BadgeTone> = {
   EXPIRED: 'neutral', INACTIVE: 'neutral', ARCHIVED: 'neutral', TERMINATED: 'neutral',
   DRAFT: 'neutral', POSTED: 'good', PARTIAL: 'warning', VOID: 'neutral', IN_PROGRESS: 'info',
   MATCHED: 'good', UNMATCHED: 'warning', IGNORED: 'neutral',
+  ONBOARDING: 'accent', ON_LEAVE: 'warning', PENDING: 'warning', APPROVED: 'good', DENIED: 'neutral', CANCELLED: 'neutral', REJECTED: 'critical',
 };
 
 const STATUS_LABELS: Record<string, string> = {
-  CLOSED: 'Awaiting review', PENDING_RENEWAL: 'Renewal pending', OPEN: 'Open', PARTIAL: 'Partially paid', IN_PROGRESS: 'In progress',
+  CLOSED: 'Awaiting review', PENDING_RENEWAL: 'Renewal pending', OPEN: 'Open', PARTIAL: 'Partially paid', IN_PROGRESS: 'In progress', ON_LEAVE: 'On leave',
 };
 
 /** Record status pill: color always paired with a text label. */

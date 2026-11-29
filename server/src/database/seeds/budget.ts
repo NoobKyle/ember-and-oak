@@ -1,5 +1,6 @@
 import { applyRateBps } from '@ember/shared';
-import { assetSeeds, monthlyDepreciation } from './assets';
+import { assetSeeds, depreciable } from './assets';
+import { monthDepreciation } from '../../services/assets/depreciationMath';
 import type { AccountCode } from './chartOfAccounts';
 import { MONTHLY_NET_SALES_TARGET } from './constants';
 import { ELECTRIC_BY_MONTH, WATER_GAS_BY_MONTH } from './simulate/expenses';
@@ -35,7 +36,7 @@ export interface BudgetLineSeed {
 }
 
 export function budgetLines(): BudgetLineSeed[] {
-  const depreciation = assetSeeds.reduce((s, a) => s + monthlyDepreciation(a), 0);
+  const depreciation = assetSeeds.reduce((s, a) => s + monthDepreciation(depreciable(a), depreciable(a).startMonth, { postedCents: 0, monthsPosted: 0 }), 0);
   const lines: BudgetLineSeed[] = [];
   const add = (account: AccountCode, month: string, amountCents: number) => lines.push({ account, month, amountCents });
 

@@ -46,7 +46,19 @@ function BillDraft({ bill }: { bill: BillDetail }) {
   const approve = useFinanceMutation(() => financeService.approveBill(bill.id));
   return (
     <>
-      <BillForm existing={bill} />
+      {bill.purchaseOrder ? (
+        <Card>
+          <p className="text-sm text-ink">This invoice is matched to purchase order <Link to={`/vendors/orders/${bill.purchaseOrder.id}`} className="font-medium text-accent-strong hover:underline">{bill.purchaseOrder.poNumber}</Link>, so its lines are edited in Procurement.</p>
+          <Link to={`/vendors/invoices/${bill.id}`} className="mt-1 inline-block text-sm font-medium text-accent-strong hover:underline">Open the three-way match →</Link>
+        </Card>
+      ) : <BillForm existing={bill} />}
+      {bill.matchStatus === 'EXCEPTION' && (
+        <div role="alert" className="mt-4 rounded-md bg-critical-soft px-3 py-2 text-sm text-critical">
+          <p className="font-medium">On hold: this invoice failed the three-way match and can’t be approved yet.</p>
+          <ul className="mt-1 list-disc pl-5 text-xs">{bill.openMatchIssues.map((i, n) => <li key={n}>{i.message}</li>)}</ul>
+          <Link to={`/vendors/invoices/${bill.id}`} className="mt-1 inline-block text-xs font-medium underline">Review in Procurement</Link>
+        </div>
+      )}
       <Card className="mt-4" title="Approve for payment" description="Approval posts the expense to the ledger on the invoice date and adds the bill to accounts payable.">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-sm text-ink-muted">Total <Money cents={bill.amountCents} strong className="text-ink" /> · due {formatDay(bill.dueDate)}</p>
@@ -187,6 +199,7 @@ function BillView({ bill }: { bill: BillDetail }) {
               ))}
             </ul>
             {bill.approvedBy && <p className="mt-3 text-xs text-ink-subtle">Approved by {bill.approvedBy}</p>}
+            {bill.purchaseOrder && <p className="mt-1 text-xs text-ink-subtle">Matched to <Link to={`/vendors/invoices/${bill.id}`} className="text-accent-strong hover:underline">{bill.purchaseOrder.poNumber}</Link> ({bill.matchStatus === 'OVERRIDDEN' ? 'differences accepted' : bill.matchStatus.toLowerCase()})</p>}
           </Card>
         </div>
       </div>

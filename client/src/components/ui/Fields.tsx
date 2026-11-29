@@ -6,7 +6,7 @@ export const inputClass =
   'block w-full rounded-md border border-line-strong bg-surface px-2.5 text-sm text-ink placeholder:text-ink-subtle focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15 disabled:bg-surface-muted disabled:text-ink-muted';
 
 interface FieldProps {
-  label: string;
+  label: ReactNode;
   error?: string;
   hint?: ReactNode;
   className?: string;

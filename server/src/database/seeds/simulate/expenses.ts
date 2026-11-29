@@ -2,6 +2,7 @@ import type { AccountCode } from '../chartOfAccounts';
 import { AS_OF, COGS_RATIOS, DAIRY_PRICE_INCREASE, DAIRY_PRICE_INCREASE_DATE } from '../constants';
 import { addDays, daysBetween, monthKey, monthsBetween, type IsoDay } from '../dates';
 import type { Random } from '../random';
+import { billedTotal, buildOrderLines, PO_START, PO_VENDORS } from '../catalog';
 import type { BillBook } from './bills';
 import { expectedNetSales, priceIndex } from './sales';
 
@@ -60,9 +61,12 @@ function simulatePurchasing(bills: BillBook, rng: Random) {
   for (const s of SUPPLIERS) {
     for (let d = s.firstOrder; d <= AS_OF; d = addDays(d, s.everyDays)) {
       const usage = expectedUsage(s.category, d, s.everyDays);
+      const value = Math.round(rng.jitter(usage, 0.06));
+      // From PO_START the order is itemized against the vendor catalog, so the bill can be matched to a PO.
+      const lines = d >= PO_START && (PO_VENDORS as readonly string[]).includes(s.vendor) ? buildOrderLines(s.vendor, value, d) : undefined;
       bills.add({
-        vendor: s.vendor, issueDate: d, account: '1200',
-        amountCents: Math.round(rng.jitter(usage, 0.06)),
+        vendor: s.vendor, issueDate: d, account: '1200', lines,
+        amountCents: lines ? billedTotal(lines) : value,
         description: s.vendor === 'dairy' && d >= DAIRY_PRICE_INCREASE_DATE ? `${s.label} (new price list)` : s.label,
       });
     }

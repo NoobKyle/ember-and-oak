@@ -15,6 +15,9 @@ export const CATEGORY_LABELS: Record<ActionCategory, string> = {
   maintenance: 'Maintenance',
   people: 'People',
   finance: 'Finance',
+  procurement: 'Procurement',
+  inventory: 'Inventory',
+  operations: 'Operations',
 };
 
 /** Count of items per severity, in severity order (zero counts included). */

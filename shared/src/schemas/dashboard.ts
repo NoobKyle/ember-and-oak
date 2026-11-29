@@ -85,7 +85,7 @@ export interface ExpenseBreakdown {
 export const ACTION_SEVERITIES = ['critical', 'high', 'medium', 'low'] as const;
 export type ActionSeverity = (typeof ACTION_SEVERITIES)[number];
 
-export const ACTION_CATEGORIES = ['payables', 'receivables', 'contracts', 'compliance', 'maintenance', 'people', 'finance'] as const;
+export const ACTION_CATEGORIES = ['payables', 'receivables', 'contracts', 'compliance', 'maintenance', 'people', 'finance', 'procurement', 'inventory', 'operations'] as const;
 export type ActionCategory = (typeof ACTION_CATEGORIES)[number];
 
 export interface ActionItem {
