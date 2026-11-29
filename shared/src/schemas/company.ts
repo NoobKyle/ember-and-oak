@@ -19,6 +19,17 @@ export interface CompanyProfile {
   timezone: string;
   currency: string;
   status: string;
+  description: string | null;
+  industry: string | null;
+  entityType: string;
+  ownership: string;
+  formationState: string | null;
+  formedOn: string | null;
+  einIssuedOn: string | null;
+  openedOn: string | null;
+  accountingMethod: string;
+  fiscalYearStartMonth: number;
+  logoUrl: string | null;
   createdAt: string;
   updatedAt: string;
   counts: {

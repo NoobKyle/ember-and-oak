@@ -13,14 +13,14 @@ export function ServiceStatusList({ health }: { health: HealthResponse }) {
   ];
 
   return (
-    <ul className="divide-y divide-espresso-100">
+    <ul className="divide-y divide-line">
       {rows.map((row) => (
         <li key={row.name} className="flex items-center justify-between py-2.5 text-sm">
           <div>
-            <p className="font-medium text-espresso-900">{row.name}</p>
-            <p className="text-xs text-espresso-500">{row.detail}</p>
+            <p className="font-medium text-ink">{row.name}</p>
+            <p className="text-xs text-ink-muted">{row.detail}</p>
           </div>
-          <Badge tone={row.up ? 'success' : 'danger'}>{row.up ? 'Operational' : 'Down'}</Badge>
+          <Badge tone={row.up ? 'good' : 'critical'}>{row.up ? 'Operational' : 'Down'}</Badge>
         </li>
       ))}
     </ul>

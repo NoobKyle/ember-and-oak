@@ -32,8 +32,12 @@ export async function getCompanyProfile(): Promise<CompanyProfile> {
   });
 
   const { _count, ein: _ein, country: _country, ...rest } = company;
+  const day = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
   return {
     ...rest,
+    formedOn: day(company.formedOn),
+    einIssuedOn: day(company.einIssuedOn),
+    openedOn: day(company.openedOn),
     createdAt: company.createdAt.toISOString(),
     updatedAt: company.updatedAt.toISOString(),
     counts: { departments: _count.departments, employees: _count.employees, vendors: _count.vendors },

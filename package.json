@@ -23,9 +23,10 @@
     "db:migrate": "npm run db:migrate -w server --",
     "db:deploy": "npm run db:deploy -w server",
     "db:seed": "npm run db:seed -w server",
+    "db:verify": "npm run db:verify -w server",
     "db:reset": "npm run db:reset -w server",
     "db:studio": "npm run db:studio -w server",
-    "setup": "npm install && npm run db:deploy && npm run db:seed"
+    "setup": "npm install && npm run db:deploy && npm run db:seed && npm run db:verify"
   },
   "devDependencies": {
     "concurrently": "^10.0.7"

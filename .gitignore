@@ -12,6 +12,8 @@ coverage/
 # SQLite databases
 *.db
 *.db-journal
+*.db-wal
+*.db-shm
 
 # Local uploads (future document storage)
 server/storage/

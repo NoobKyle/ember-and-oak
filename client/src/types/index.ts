@@ -1,24 +1,45 @@
 import type { LucideIcon } from 'lucide-react';
 
 export type {
+  ActionCategory,
+  ActionItem,
+  ActionSeverity,
+  ActivityItem,
   ApiErrorBody,
   ApiErrorCode,
   ApiSuccess,
   CompanyProfile,
+  ComparedValue,
+  CurrentUser,
+  DashboardSummary,
+  DashboardTrends,
   DepartmentListQuery,
   DepartmentSummary,
+  ExpenseBreakdown,
+  ExpenseCategory,
+  ExpenseGroupKey,
   HealthResponse,
+  NotificationItem,
+  NotificationList,
+  PeriodOption,
+  RecordField,
+  RecordPreview,
+  RecordType,
+  SearchHit,
+  SearchResults,
   ServiceStatus,
+  TrendPoint,
 } from '@ember/shared';
 
-/** A sidebar navigation entry. Entries without `to` are upcoming modules. */
-export interface NavItemConfig {
+/** A top-level application section shown in the sidebar. */
+export interface SectionConfig {
+  key: string;
   label: string;
+  path: string;
   icon: LucideIcon;
-  to?: string;
-}
-
-export interface NavSection {
-  title: string;
-  items: NavItemConfig[];
+  description: string;
+  /** What this module will do when it is built out. */
+  capabilities: string[];
+  /** Live data shown on the placeholder page (counts from the dashboard summary). */
+  chunk?: string;
 }

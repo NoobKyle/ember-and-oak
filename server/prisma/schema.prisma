@@ -17,7 +17,7 @@ datasource db {
 }
 
 model Company {
-  id           String   @id @default(cuid())
+  id           String  @id @default(cuid())
   name         String
   legalName    String
   ein          String?
@@ -29,20 +29,50 @@ model Company {
   city         String
   state        String
   postalCode   String
-  country      String   @default("US")
-  timezone     String   @default("America/Chicago")
-  currency     String   @default("USD")
-  status       String   @default("ACTIVE")
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  country      String  @default("US")
+  timezone     String  @default("America/Chicago")
+  currency     String  @default("USD")
+  status       String  @default("ACTIVE")
 
-  users         User[]
-  departments   Department[]
-  employees     Employee[]
-  vendors       Vendor[]
-  documents     Document[]
-  notifications Notification[]
-  auditLogs     AuditLog[]
+  // Business profile
+  description          String?
+  industry             String?
+  entityType           String    @default("LLC")
+  ownership            String    @default("SINGLE_MEMBER")
+  formationState       String?
+  formedOn             DateTime?
+  einIssuedOn          DateTime?
+  openedOn             DateTime?
+  accountingMethod     String    @default("ACCRUAL")
+  fiscalYearStartMonth Int       @default(1)
+  logoUrl              String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users             User[]
+  departments       Department[]
+  employees         Employee[]
+  vendors           Vendor[]
+  documents         Document[]
+  notifications     Notification[]
+  auditLogs         AuditLog[]
+  assets            Asset[]
+  ledgerAccounts    LedgerAccount[]
+  journalEntries    JournalEntry[]
+  vendorBills       VendorBill[]
+  loans             Loan[]
+  payrollRuns       PayrollRun[]
+  dailySales        DailySales[]
+  events            CompanyEvent[]
+  customers         Customer[]
+  customerInvoices  CustomerInvoice[]
+  maintenanceTasks  MaintenanceTask[]
+  complianceItems   ComplianceItem[]
+  accountingPeriods AccountingPeriod[]
+  budgets           Budget[]
+  bankTransactions  BankTransaction[]
+  reconciliations   BankReconciliation[]
 }
 
 model User {
@@ -63,6 +93,9 @@ model User {
   uploadedDocuments Document[]     @relation("DocumentUploader")
   notifications     Notification[]
   auditLogs         AuditLog[]
+  createdEntries    JournalEntry[] @relation("EntryCreatedBy")
+  postedEntries     JournalEntry[] @relation("EntryPostedBy")
+  approvedBills     VendorBill[]   @relation("BillApprovedBy")
 
   @@index([companyId])
   @@index([status])
@@ -106,15 +139,19 @@ model Employee {
   payRateCents    Int
   hireDate        DateTime
   terminationDate DateTime?
+  lastReviewOn    DateTime?
+  nextReviewOn    DateTime?
   status          String    @default("ACTIVE")
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
-  company            Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  department         Department?  @relation("DepartmentMembers", fields: [departmentId], references: [id], onDelete: SetNull)
-  user               User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
-  managedDepartments Department[] @relation("DepartmentManager")
+  company            Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  department         Department?   @relation("DepartmentMembers", fields: [departmentId], references: [id], onDelete: SetNull)
+  user               User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  managedDepartments Department[]  @relation("DepartmentManager")
   documents          Document[]
+  payrollItems       PayrollItem[]
+  journalLines       JournalLine[]
 
   @@unique([companyId, employeeNumber])
   @@index([companyId])
@@ -123,7 +160,7 @@ model Employee {
 }
 
 model Vendor {
-  id            String   @id @default(cuid())
+  id            String  @id @default(cuid())
   companyId     String
   name          String
   category      String
@@ -136,20 +173,30 @@ model Vendor {
   city          String?
   state         String?
   postalCode    String?
-  paymentTerms  String   @default("NET_30")
+  paymentTerms  String  @default("NET_30")
   accountNumber String?
   notes         String?
-  status        String   @default("ACTIVE")
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  status        String  @default("ACTIVE")
 
-  company   Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  documents Document[]
+  contractStatus    String    @default("NONE")
+  contractStartDate DateTime?
+  contractEndDate   DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  company          Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  documents        Document[]
+  bills            VendorBill[]
+  assets           Asset[]
+  journalLines     JournalLine[]
+  maintenanceTasks MaintenanceTask[]
 
   @@unique([companyId, name])
   @@index([companyId])
   @@index([category])
   @@index([status])
+  @@index([contractEndDate])
 }
 
 model Document {
@@ -175,10 +222,11 @@ model Document {
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 
-  company    Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  vendor     Vendor?   @relation(fields: [vendorId], references: [id], onDelete: SetNull)
-  employee   Employee? @relation(fields: [employeeId], references: [id], onDelete: SetNull)
-  uploadedBy User?     @relation("DocumentUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
+  company         Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  vendor          Vendor?          @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  employee        Employee?        @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  uploadedBy      User?            @relation("DocumentUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
+  complianceItems ComplianceItem[]
 
   @@index([companyId])
   @@index([category])
@@ -230,4 +278,627 @@ model AuditLog {
   @@index([companyId, createdAt])
   @@index([entityType, entityId])
   @@index([userId])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Assets
+// ─────────────────────────────────────────────────────────────────────────────
+
+model Asset {
+  id                String    @id @default(cuid())
+  companyId         String
+  assetTag          String
+  name              String
+  category          String
+  make              String?
+  model             String?
+  serialNumber      String?
+  location          String?
+  purchaseDate      DateTime
+  inServiceDate     DateTime
+  costCents         Int
+  salvageCents      Int       @default(0)
+  usefulLifeMonths  Int
+  condition         String    @default("GOOD")
+  status            String    @default("IN_SERVICE")
+  warrantyExpiresOn DateTime?
+  notes             String?
+  vendorId          String?
+  loanId            String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  company          Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  vendor           Vendor?           @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  loan             Loan?             @relation(fields: [loanId], references: [id], onDelete: SetNull)
+  maintenanceTasks MaintenanceTask[]
+
+  @@unique([companyId, assetTag])
+  @@index([companyId])
+  @@index([category])
+  @@index([status])
+  @@index([vendorId])
+  @@index([loanId])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// General ledger (double-entry)
+// ─────────────────────────────────────────────────────────────────────────────
+
+model LedgerAccount {
+  id                String   @id @default(cuid())
+  companyId         String
+  code              String
+  name              String
+  type              String // ASSET | LIABILITY | EQUITY | REVENUE | EXPENSE
+  subtype           String?
+  normalBalance     String // DEBIT | CREDIT
+  description       String?
+  /// Reporting category shown on statements, e.g. "Coffee sales", "Supplies".
+  reportingCategory String?
+  /// Optional parent account code for sub-accounts.
+  parentCode        String?
+  /// Control accounts (cash, AR, AP, retained earnings…) cannot be deactivated.
+  isSystem          Boolean  @default(false)
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  company          Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  lines            JournalLine[]
+  vendorBills      VendorBill[]
+  billLines        VendorBillLine[]
+  invoiceLines     InvoiceLine[]
+  budgetLines      BudgetLine[]
+  vendorPayments   VendorPayment[]
+  customerPayments CustomerPayment[]
+  bankTransactions BankTransaction[]
+  reconciliations  BankReconciliation[]
+
+  @@unique([companyId, code])
+  @@index([companyId])
+  @@index([type])
+}
+
+model JournalEntry {
+  id           String    @id @default(cuid())
+  companyId    String
+  /// Sequential per company, assigned when the entry is created.
+  entryNumber  Int
+  date         DateTime
+  memo         String
+  source       String
+  reference    String?
+  /// DRAFT entries are editable and excluded from reports; POSTED entries are immutable.
+  status       String    @default("DRAFT")
+  postedAt     DateTime?
+  createdById  String?
+  postedById   String?
+  /// Set on a reversing entry: the entry it reverses.
+  reversalOfId String?   @unique
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  company          Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  createdBy        User?             @relation("EntryCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  postedBy         User?             @relation("EntryPostedBy", fields: [postedById], references: [id], onDelete: SetNull)
+  reversalOf       JournalEntry?     @relation("Reversal", fields: [reversalOfId], references: [id], onDelete: Restrict)
+  reversedBy       JournalEntry?     @relation("Reversal")
+  vendorPayments   VendorPayment[]
+  customerPayments CustomerPayment[]
+  lines            JournalLine[]
+  billAccruals     VendorBill[]      @relation("BillAccrual")
+  billPayments     VendorBill[]      @relation("BillPayment")
+  loanPayments     LoanPayment[]
+  payrollRuns      PayrollRun[]
+  dailySales       DailySales[]
+  invoiceAccruals  CustomerInvoice[] @relation("InvoiceAccrual")
+  invoicePayments  CustomerInvoice[] @relation("InvoicePayment")
+
+  @@unique([companyId, entryNumber])
+  @@index([companyId, date])
+  @@index([companyId, status])
+  @@index([source])
+}
+
+model JournalLine {
+  id          String  @id @default(cuid())
+  entryId     String
+  accountId   String
+  debitCents  Int     @default(0)
+  creditCents Int     @default(0)
+  memo        String?
+  vendorId    String?
+  employeeId  String?
+
+  entry     JournalEntry     @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  account   LedgerAccount    @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  vendor    Vendor?          @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  employee  Employee?        @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  bankMatch BankTransaction?
+
+  @@index([entryId])
+  @@index([accountId])
+  @@index([vendorId])
+  @@index([employeeId])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Accounts payable
+// ─────────────────────────────────────────────────────────────────────────────
+
+model VendorBill {
+  id               String    @id @default(cuid())
+  companyId        String
+  vendorId         String
+  billNumber       String
+  description      String
+  issueDate        DateTime
+  dueDate          DateTime
+  amountCents      Int
+  paidCents        Int       @default(0)
+  paidOn           DateTime?
+  /// DRAFT → OPEN (approved & posted) → PARTIAL → PAID; VOID. Overdue is computed from dueDate.
+  status           String    @default("DRAFT")
+  memo             String?
+  /// Primary account (first line); full detail lives in VendorBillLine.
+  expenseAccountId String
+  accrualEntryId   String?
+  paymentEntryId   String?
+  approvedAt       DateTime?
+  approvedById     String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  company        Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  vendor         Vendor           @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+  approvedBy     User?            @relation("BillApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
+  lines          VendorBillLine[]
+  payments       VendorPayment[]
+  expenseAccount LedgerAccount    @relation(fields: [expenseAccountId], references: [id], onDelete: Restrict)
+  accrualEntry   JournalEntry?    @relation("BillAccrual", fields: [accrualEntryId], references: [id], onDelete: SetNull)
+  paymentEntry   JournalEntry?    @relation("BillPayment", fields: [paymentEntryId], references: [id], onDelete: SetNull)
+
+  @@unique([vendorId, billNumber])
+  @@index([companyId])
+  @@index([status])
+  @@index([dueDate])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Financing
+// ─────────────────────────────────────────────────────────────────────────────
+
+model Loan {
+  id             String   @id @default(cuid())
+  companyId      String
+  lender         String
+  type           String
+  accountNumber  String?
+  principalCents Int
+  rateBps        Int // annual interest rate in basis points (1025 = 10.25%)
+  termMonths     Int
+  fundedOn       DateTime
+  firstPaymentOn DateTime
+  paymentCents   Int
+  collateral     String?
+  status         String   @default("ACTIVE")
+  notes          String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  company  Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  payments LoanPayment[]
+  assets   Asset[]
+
+  @@index([companyId])
+  @@index([status])
+}
+
+model LoanPayment {
+  id                String    @id @default(cuid())
+  loanId            String
+  number            Int
+  dueDate           DateTime
+  paymentCents      Int
+  principalCents    Int
+  interestCents     Int
+  balanceAfterCents Int
+  status            String    @default("SCHEDULED")
+  paidOn            DateTime?
+  entryId           String?
+
+  loan  Loan          @relation(fields: [loanId], references: [id], onDelete: Cascade)
+  entry JournalEntry? @relation(fields: [entryId], references: [id], onDelete: SetNull)
+
+  @@unique([loanId, number])
+  @@index([dueDate])
+  @@index([status])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Payroll
+// ─────────────────────────────────────────────────────────────────────────────
+
+model PayrollRun {
+  id                 String   @id @default(cuid())
+  companyId          String
+  periodStart        DateTime
+  periodEnd          DateTime
+  payDate            DateTime
+  status             String   @default("PAID")
+  grossCents         Int
+  employeeTaxesCents Int // employee FICA + federal withholding
+  netCents           Int
+  employerTaxesCents Int // employer FICA + FUTA + SUTA
+  entryId            String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  company Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  entry   JournalEntry? @relation(fields: [entryId], references: [id], onDelete: SetNull)
+  items   PayrollItem[]
+
+  @@unique([companyId, periodStart])
+  @@index([payDate])
+}
+
+model PayrollItem {
+  id                      String @id @default(cuid())
+  runId                   String
+  employeeId              String
+  hoursWorked             Float
+  rateCents               Int // hourly rate, or salary per period for salaried staff
+  grossCents              Int
+  employeeFicaCents       Int
+  federalWithholdingCents Int
+  netCents                Int
+  employerFicaCents       Int
+  futaCents               Int
+  sutaCents               Int
+
+  run      PayrollRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  employee Employee   @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@unique([runId, employeeId])
+  @@index([employeeId])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Sales
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// One row per trading day, as summarized by the POS (Z-report).
+model DailySales {
+  id            String   @id @default(cuid())
+  companyId     String
+  date          DateTime
+  transactions  Int
+  grossCents    Int // before discounts, excluding tax
+  discountCents Int
+  beverageCents Int // net
+  foodCents     Int // net
+  retailCents   Int // net
+  netCents      Int // beverage + food + retail
+  salesTaxCents Int
+  cardCents     Int // card tenders incl. tax
+  cashCents     Int // cash tenders incl. tax
+  cardFeeCents  Int // processor fees (posted monthly)
+  entryId       String?
+  createdAt     DateTime @default(now())
+
+  company Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  entry   JournalEntry? @relation(fields: [entryId], references: [id], onDelete: SetNull)
+
+  @@unique([companyId, date])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Company timeline
+// ─────────────────────────────────────────────────────────────────────────────
+
+model CompanyEvent {
+  id          String   @id @default(cuid())
+  companyId   String
+  date        DateTime
+  type        String
+  title       String
+  description String
+  amountCents Int?
+  entityType  String?
+  entityId    String?
+  createdAt   DateTime @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, date])
+  @@index([type])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Accounts receivable (catering)
+// ─────────────────────────────────────────────────────────────────────────────
+
+model Customer {
+  id           String   @id @default(cuid())
+  companyId    String
+  name         String
+  contactName  String?
+  email        String?
+  phone        String?
+  addressLine1 String?
+  city         String?
+  state        String?
+  postalCode   String?
+  paymentTerms String   @default("NET_30")
+  notes        String?
+  status       String   @default("ACTIVE")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  company  Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  invoices CustomerInvoice[]
+
+  @@unique([companyId, name])
+  @@index([companyId])
+}
+
+model CustomerInvoice {
+  id             String    @id @default(cuid())
+  companyId      String
+  customerId     String
+  invoiceNumber  String
+  description    String
+  issueDate      DateTime
+  dueDate        DateTime
+  subtotalCents  Int
+  taxCents       Int
+  totalCents     Int
+  paidCents      Int       @default(0)
+  paidOn         DateTime?
+  /// DRAFT → OPEN (issued & posted) → PARTIAL → PAID; VOID. Overdue is computed from dueDate.
+  status         String    @default("DRAFT")
+  memo           String?
+  accrualEntryId String?
+  paymentEntryId String?
+  issuedAt       DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  company      Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  customer     Customer          @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  lines        InvoiceLine[]
+  payments     CustomerPayment[]
+  accrualEntry JournalEntry?     @relation("InvoiceAccrual", fields: [accrualEntryId], references: [id], onDelete: SetNull)
+  paymentEntry JournalEntry?     @relation("InvoicePayment", fields: [paymentEntryId], references: [id], onDelete: SetNull)
+
+  @@unique([companyId, invoiceNumber])
+  @@index([customerId])
+  @@index([status])
+  @@index([dueDate])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Operations & compliance
+// ─────────────────────────────────────────────────────────────────────────────
+
+model MaintenanceTask {
+  id          String    @id @default(cuid())
+  companyId   String
+  assetId     String?
+  vendorId    String?
+  title       String
+  description String?
+  priority    String    @default("MEDIUM") // LOW | MEDIUM | HIGH
+  status      String    @default("OPEN") // OPEN | SCHEDULED | COMPLETED | CANCELLED
+  dueDate     DateTime
+  completedOn DateTime?
+  costCents   Int?
+  recurrence  String? // e.g. QUARTERLY, SEMIANNUAL
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  asset   Asset?  @relation(fields: [assetId], references: [id], onDelete: SetNull)
+  vendor  Vendor? @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+
+  @@index([companyId, status])
+  @@index([dueDate])
+  @@index([assetId])
+}
+
+model ComplianceItem {
+  id          String    @id @default(cuid())
+  companyId   String
+  title       String
+  category    String // TAX | PERMIT | INSURANCE | LICENSE | LABOR | CORPORATE
+  authority   String
+  description String?
+  dueDate     DateTime
+  completedOn DateTime?
+  status      String    @default("UPCOMING") // UPCOMING | COMPLETED | WAIVED
+  recurrence  String? // MONTHLY | QUARTERLY | ANNUAL | ONE_TIME
+  documentId  String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  company  Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  document Document? @relation(fields: [documentId], references: [id], onDelete: SetNull)
+
+  @@index([companyId, status])
+  @@index([dueDate])
+}
+
+model AccountingPeriod {
+  id         String    @id @default(cuid())
+  companyId  String
+  month      String // YYYY-MM
+  status     String    @default("OPEN") // OPEN | CLOSED | REVIEWED
+  closedOn   DateTime?
+  reviewedOn DateTime?
+  notes      String?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, month])
+  @@index([status])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// AP / AR detail
+// ─────────────────────────────────────────────────────────────────────────────
+
+model VendorBillLine {
+  id          String @id @default(cuid())
+  billId      String
+  accountId   String
+  description String
+  amountCents Int
+  position    Int    @default(0)
+
+  bill    VendorBill    @relation(fields: [billId], references: [id], onDelete: Cascade)
+  account LedgerAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@index([billId])
+  @@index([accountId])
+}
+
+model VendorPayment {
+  id            String   @id @default(cuid())
+  billId        String
+  date          DateTime
+  amountCents   Int
+  method        String   @default("ACH") // ACH | CHECK | CARD | CASH
+  reference     String?
+  fromAccountId String
+  entryId       String
+  createdAt     DateTime @default(now())
+
+  bill        VendorBill    @relation(fields: [billId], references: [id], onDelete: Cascade)
+  fromAccount LedgerAccount @relation(fields: [fromAccountId], references: [id], onDelete: Restrict)
+  entry       JournalEntry  @relation(fields: [entryId], references: [id], onDelete: Restrict)
+
+  @@index([billId])
+  @@index([date])
+}
+
+model InvoiceLine {
+  id             String  @id @default(cuid())
+  invoiceId      String
+  accountId      String
+  description    String
+  /// Quantity in thousandths (1500 = 1.5) so line math stays integral.
+  quantityMilli  Int     @default(1000)
+  unitPriceCents Int
+  amountCents    Int
+  taxable        Boolean @default(true)
+  position       Int     @default(0)
+
+  invoice CustomerInvoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  account LedgerAccount   @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@index([invoiceId])
+}
+
+model CustomerPayment {
+  id          String   @id @default(cuid())
+  invoiceId   String
+  date        DateTime
+  amountCents Int
+  method      String   @default("ACH")
+  reference   String?
+  toAccountId String
+  entryId     String
+  createdAt   DateTime @default(now())
+
+  invoice   CustomerInvoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  toAccount LedgerAccount   @relation(fields: [toAccountId], references: [id], onDelete: Restrict)
+  entry     JournalEntry    @relation(fields: [entryId], references: [id], onDelete: Restrict)
+
+  @@index([invoiceId])
+  @@index([date])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Budgeting
+// ─────────────────────────────────────────────────────────────────────────────
+
+model Budget {
+  id         String   @id @default(cuid())
+  companyId  String
+  name       String
+  fiscalYear Int
+  status     String   @default("DRAFT") // DRAFT | ACTIVE | ARCHIVED
+  notes      String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  company Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  lines   BudgetLine[]
+
+  @@unique([companyId, name])
+  @@index([companyId, fiscalYear])
+}
+
+/// Revenue lines are targets; expense lines are spending limits.
+model BudgetLine {
+  id          String @id @default(cuid())
+  budgetId    String
+  accountId   String
+  month       String // YYYY-MM
+  amountCents Int
+
+  budget  Budget        @relation(fields: [budgetId], references: [id], onDelete: Cascade)
+  account LedgerAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@unique([budgetId, accountId, month])
+  @@index([accountId])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Bank reconciliation
+// ─────────────────────────────────────────────────────────────────────────────
+
+model BankTransaction {
+  id            String   @id @default(cuid())
+  companyId     String
+  cashAccountId String
+  date          DateTime
+  description   String
+  /// Signed: deposits positive, withdrawals negative.
+  amountCents   Int
+  reference     String?
+  status        String   @default("UNMATCHED") // UNMATCHED | MATCHED | IGNORED
+  matchedLineId String?  @unique
+  importBatch   String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  company     Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  cashAccount LedgerAccount @relation(fields: [cashAccountId], references: [id], onDelete: Restrict)
+  matchedLine JournalLine?  @relation(fields: [matchedLineId], references: [id], onDelete: SetNull)
+
+  @@index([cashAccountId, date])
+  @@index([status])
+}
+
+model BankReconciliation {
+  id                    String    @id @default(cuid())
+  companyId             String
+  cashAccountId         String
+  statementDate         DateTime
+  statementBalanceCents Int
+  status                String    @default("IN_PROGRESS") // IN_PROGRESS | COMPLETED
+  completedAt           DateTime?
+  notes                 String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  company     Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  cashAccount LedgerAccount @relation(fields: [cashAccountId], references: [id], onDelete: Restrict)
+
+  @@unique([cashAccountId, statementDate])
+  @@index([companyId, status])
 }

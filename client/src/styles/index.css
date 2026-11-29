@@ -1,33 +1,75 @@
 @import 'tailwindcss';
 
-/* Ember & Oak brand tokens */
+/*
+ * Ember & Oak design tokens.
+ * Semantic names (canvas, surface, line, ink, accent, sidebar) are what
+ * components use; raw scales stay available for one-off needs.
+ */
 @theme {
   --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
 
-  --color-espresso-50: #f7f3f0;
-  --color-espresso-100: #ebe1da;
-  --color-espresso-200: #d6c2b3;
-  --color-espresso-300: #b99a83;
-  --color-espresso-400: #96715a;
-  --color-espresso-500: #7a5641;
-  --color-espresso-600: #604232;
-  --color-espresso-700: #4b3326;
+  /* Surfaces */
+  --color-canvas: #f6f3ee; /* warm off-white page */
+  --color-surface: #ffffff;
+  --color-surface-muted: #faf8f5;
+  --color-line: #e7e1d8; /* hairline borders */
+  --color-line-strong: #d6cec2;
+
+  /* Ink */
+  --color-ink: #24201d;
+  --color-ink-muted: #6b6158;
+  --color-ink-subtle: #9a9087;
+
+  /* Accent: muted copper and brown */
+  --color-accent: #a8652f;
+  --color-accent-strong: #8a4f22;
+  --color-accent-soft: #f4e9df;
+  --color-brown: #5c4636;
+
+  /* Sidebar: dark charcoal */
+  --color-sidebar: #1e1d1b;
+  --color-sidebar-raised: #2a2826;
+  --color-sidebar-line: #34312e;
+  --color-sidebar-ink: #e4ded6;
+  --color-sidebar-muted: #8f877e;
+
+  /* Status (reserved: never used for data series) */
+  --color-good: #2f7a3a;
+  --color-good-soft: #e8f2e8;
+  --color-warning: #a66a00;
+  --color-warning-soft: #fbf1dc;
+  --color-serious: #b9551f;
+  --color-serious-soft: #fbe9de;
+  --color-critical: #b3342f;
+  --color-critical-soft: #f9e3e1;
+  --color-info: #2b5f93;
+  --color-info-soft: #e5eef7;
+
+  /* Chart series: validated categorical order (dataviz validator, light surface) */
+  --color-series-1: #b5652a; /* copper */
+  --color-series-2: #2b6cb0; /* blue */
+  --color-series-3: #c28f1c; /* ochre */
+  --color-series-4: #94498d; /* plum */
+  --color-series-5: #3f8f4f; /* green */
+
+  /* Legacy brand scale used by the logo and system pages */
   --color-espresso-800: #3b2418;
-  --color-espresso-900: #2a1910;
-
-  --color-cream-50: #fdfbf7;
-  --color-cream-100: #f8f3ea;
-  --color-cream-200: #efe5d3;
-
-  --color-ember-400: #f0925e;
-  --color-ember-500: #e8743b;
-  --color-ember-600: #cc5a22;
-
   --color-oak-500: #a67c52;
 }
 
 @layer base {
-  body {
-    @apply bg-cream-50 text-espresso-900 antialiased;
+  html {
+    color-scheme: light;
   }
+  body {
+    @apply bg-canvas font-sans text-ink antialiased;
+    font-feature-settings: 'cv11', 'ss01';
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-accent;
+  }
+}
+
+@utility tabular {
+  font-variant-numeric: tabular-nums;
 }

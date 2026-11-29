@@ -1,17 +1,30 @@
-import { useState } from 'react';
-import { Outlet } from 'react-router';
+import { useEffect, useState } from 'react';
+import { Outlet, useLocation } from 'react-router';
+import { Header } from '@/components/layout/Header';
 import { Sidebar } from '@/components/layout/Sidebar';
-import { Topbar } from '@/components/layout/Topbar';
+import { useLocalStorage } from '@/hooks/useLocalStorage';
+import { cn } from '@/utils/cn';
 
 export function AppLayout() {
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [collapsed, setCollapsed] = useLocalStorage('eo.sidebar.collapsed', false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const { pathname } = useLocation();
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [pathname]);
 
   return (
     <div className="min-h-screen">
-      <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
-      <div className="lg:pl-64">
-        <Topbar onMenuClick={() => setSidebarOpen(true)} />
-        <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+      <Sidebar
+        collapsed={collapsed}
+        onToggleCollapsed={() => setCollapsed(!collapsed)}
+        mobileOpen={mobileOpen}
+        onCloseMobile={() => setMobileOpen(false)}
+      />
+      <div className={cn('transition-[padding] duration-150 print:pl-0', collapsed ? 'lg:pl-16' : 'lg:pl-60')}>
+        <Header onMenuClick={() => setMobileOpen(true)} />
+        <main className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6">
           <Outlet />
         </main>
       </div>

@@ -49,6 +49,7 @@ async function request<T>(method: string, path: string, options: RequestOptions 
     throw new ApiRequestError(0, 'NETWORK_ERROR', 'Unable to reach the server');
   }
 
+  if (response.status === 204) return undefined as T;
   const payload = (await response.json().catch(() => null)) as ApiSuccess<T> | ApiErrorBody | null;
 
   const accepted = response.ok || acceptStatus?.includes(response.status);
@@ -66,8 +67,10 @@ async function request<T>(method: string, path: string, options: RequestOptions 
 }
 
 export const apiClient = {
+  request: <T>(method: string, path: string, options?: RequestOptions) => request<T>(method, path, options),
   get: <T>(path: string, options?: RequestOptions) => request<T>('GET', path, options),
   post: <T>(path: string, body?: unknown, options?: RequestOptions) => request<T>('POST', path, { ...options, body }),
   patch: <T>(path: string, body?: unknown, options?: RequestOptions) => request<T>('PATCH', path, { ...options, body }),
+  put: <T>(path: string, body?: unknown, options?: RequestOptions) => request<T>('PUT', path, { ...options, body }),
   delete: <T>(path: string, options?: RequestOptions) => request<T>('DELETE', path, options),
 };
